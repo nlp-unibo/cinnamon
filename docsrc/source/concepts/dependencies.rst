@@ -216,6 +216,14 @@ tagged ``sentences=2``". Every child variant carries a distinct ``param=value``
 tag, so every parent key is distinct, and the hierarchy stays readable however
 deep the nesting goes.
 
+**A parent key derived from an invalid child variant is invalid too.** The
+child variant may fail a condition, or fail Pydantic validation, as
+``Param(0.1, lt=1, variants=[1.5])`` does. Either way the parent key appears
+among the invalid keys, and its reason names the child key and carries the
+child's error, so a sweep containing one bad value still resolves the others.
+Until 3.1.1, a child variant failing Pydantic validation stopped resolution
+with ``NotRegisteredException`` instead.
+
 The other way to vary a dependency is to name the alternatives yourself:
 
 .. code-block:: python

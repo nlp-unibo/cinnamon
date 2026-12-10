@@ -1,6 +1,6 @@
 import pytest
 
-from cinnamon.configuration import Configuration
+from cinnamon.configuration import Configuration, Param
 from cinnamon.registry import (
     RegistrationKey,
     Registry,
@@ -603,6 +603,102 @@ def test_dag_resolution_with_invalid_variants(
         name="config", tags={"x=2"}, namespace="testing"
     )
     assert isinstance(variant.child, RegistrationKey)
+
+
+class _RangedLeaf(Configuration):
+    rate: float = Param(0.1, ge=0, lt=1, variants=[0.5, 1.5])
+
+
+class _RangedParent(Configuration):
+    leaf: RegistrationKey = Param(RegistrationKey(name="leaf", namespace="testing"))
+
+
+class _RangedGrandparent(Configuration):
+    parent: RegistrationKey = Param(RegistrationKey(name="parent", namespace="testing"))
+
+
+def _register_ranged_chain():
+    return [
+        Registry.register_configuration(
+            config=config_class(), name=name, namespace="testing"
+        )
+        for config_class, name in [
+            (_RangedLeaf, "leaf"),
+            (_RangedParent, "parent"),
+            (_RangedGrandparent, "grandparent"),
+        ]
+    ]
+
+
+_RANGED_VALID = {
+    "name=leaf--namespace=testing",
+    "name=leaf--tags=['rate=0.5']--namespace=testing",
+    "name=parent--namespace=testing",
+    "name=parent--tags=['leaf.rate=0.5']--namespace=testing",
+    "name=grandparent--namespace=testing",
+    "name=grandparent--tags=['parent.leaf.rate=0.5']--namespace=testing",
+}
+_RANGED_INVALID = {
+    "name=leaf--tags=['rate=1.5']--namespace=testing",
+    "name=parent--tags=['leaf.rate=1.5']--namespace=testing",
+    "name=grandparent--tags=['parent.leaf.rate=1.5']--namespace=testing",
+}
+
+
+def test_dag_resolution_rejects_dependents_of_unvalidated_variant(reset_registry):
+    """A variant that fails pydantic validation invalidates its dependents.
+
+    The variant ``rate=1.5`` breaks ``lt=1``, so its copy is never registered.
+    Its parent and grandparent still derive keys from it; resolving those
+    used to raise ``NotRegisteredException``. They are rejected instead, and
+    the reason carries the original validation error.
+    """
+    _register_ranged_chain()
+
+    valid_keys, invalid_keys = Registry.dag_resolution()
+
+    assert {str(key) for key in valid_keys} == _RANGED_VALID
+    reasons = {str(key): key.metadata for key in invalid_keys}
+    assert set(reasons) == _RANGED_INVALID
+    for reason in reasons.values():
+        assert "less than 1" in reason
+    assert (
+        "name=leaf--tags=['rate=1.5']"
+        in reasons["name=parent--tags=['leaf.rate=1.5']--namespace=testing"]
+    )
+
+    # No parameter is left offering a key that nothing can retrieve.
+    for name, field in [("parent", "leaf"), ("grandparent", "parent")]:
+        config = Registry.retrieve_configuration(name=name, namespace="testing")
+        for variant in config.meta[field].variants:
+            assert Registry.in_registry(variant), variant
+
+
+@pytest.mark.parametrize("parents_first", [False, True])
+def test_direct_expansion_rejects_dependents_of_unvalidated_variant(
+    reset_registry, parents_first
+):
+    """Direct calls, each with fresh buffers, in either order.
+
+    The rejection used to depend on the buffers ``dag_resolution`` shares
+    between calls, and the combinations a parent derived on whether its
+    dependency had been expanded before it.
+    """
+    keys = _register_ranged_chain()
+    expanded = set()
+    for key in keys[::-1] if parents_first else keys:
+        expanded |= Registry.expand_configuration(key=key)
+
+    assert {str(key) for key in expanded} == _RANGED_VALID | _RANGED_INVALID
+
+
+def test_resolve_configuration_still_reports_an_unknown_variant_key(reset_registry):
+    """Only keys rejected by validation are left unresolved; a typo still raises."""
+    config = _RangedParent()
+    config.meta.leaf.variants = [RegistrationKey(name="typo", namespace="testing")]
+
+    with pytest.raises(NotRegisteredException):
+        Registry.resolve_configuration(config=config)
 
 
 def test_register_and_bind_runnable_component(reset_registry):
