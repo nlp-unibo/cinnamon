@@ -1028,6 +1028,11 @@ class Registry:
     #: The tags variant expansion added to a derived key, as opposed to the
     #: tags its registration was given (issue #59).
     _GENERATED_TAGS: Dict[RegistrationKey[Any], frozenset[str]]
+    #: Derived keys that were never registered, with the reason: a variant whose
+    #: copy failed pydantic validation, or a combination that uses one. Kept on
+    #: the registry rather than in a caller's buffers, so every expansion and
+    #: resolution sees them, however it was called.
+    _UNVALIDATED: Dict[RegistrationKey[Any], str]
 
     _ROOT_KEY = RegistrationKey[Any](name="root", namespace="root")
     _DEPENDENCY_DAG: nx.DiGraph
@@ -1057,6 +1062,7 @@ class Registry:
         cls._REGISTRY = {}
         cls._VARIANT_VALUES = {}
         cls._GENERATED_TAGS = {}
+        cls._UNVALIDATED = {}
 
         cls.REGISTRATION_METHODS = {}
         cls.REGISTRATION_CONTEXT = RegistrationContext()
@@ -1078,6 +1084,7 @@ class Registry:
         "_REGISTRY",
         "_VARIANT_VALUES",
         "_GENERATED_TAGS",
+        "_UNVALIDATED",
         "REGISTRATION_METHODS",
         "REGISTRATION_CONTEXT",
         "_EXP_MODULES",
@@ -1399,6 +1406,7 @@ class Registry:
             for key, value in cls._GENERATED_TAGS.items()
             if key in valid_keys
         }
+        cls._prune_variant_keys(keep=lambda key: key in valid_keys)
 
         return valid_keys, invalid_keys
 
@@ -1767,6 +1775,7 @@ class Registry:
 
         cls.expanded = True
         cls.check_graph_topology()
+        cls._prune_variant_keys(keep=lambda key: key not in cls._UNVALIDATED)
 
         return valid_key_buffer, invalid_key_buffer
 
@@ -1786,25 +1795,9 @@ class Registry:
         config_info = cls.retrieve_configuration_info(registration_key=key)
         config = config_info.config
 
-        # Already expanded: rebuild what the fresh path below would have
-        # returned, which is this key plus the variant keys derived from it.
-        #
-        # Only "variant" edges count. Taking every out-edge also swept in the
-        # "child" edges to the key's dependencies, so a caller received another
-        # configuration's key as though it were an alternative to this one, and
-        # generated a spurious parent variant from it. The two paths disagreed
-        # silently for as long as parents happened to be expanded before their
-        # children.
+        # Already expanded: return what the fresh path below returns.
         if config.expanded:
-            return {
-                child
-                for _, child, edge_type in cls._DEPENDENCY_DAG.out_edges(
-                    key, data="type"
-                )
-                if edge_type == "variant"
-            } | {key}
-
-        keys = set()
+            return cls._expansion(key)
 
         # dependencies
         dependencies = config.dependencies
@@ -1891,12 +1884,35 @@ class Registry:
                 cls._DEPENDENCY_DAG.add_node(variant_key)
             cls._DEPENDENCY_DAG.add_edge(key, variant_key, type="variant")
 
+            # A dependency variant whose copy failed pydantic validation was
+            # never registered, so resolving this combination would raise
+            # NotRegisteredException. Reject the combination with the
+            # dependency's reason, as a failed condition would be. The key
+            # stays unregistered, so the parents of this key reject theirs too.
+            unvalidated = next(
+                (
+                    member
+                    for name, value in variant_info["values"].items()
+                    if name in dependencies
+                    for member in iter_dependency_keys(value)
+                    if member in cls._UNVALIDATED
+                ),
+                None,
+            )
+            if unvalidated is not None:
+                reason = cls._UNVALIDATED[unvalidated]
+                variant_key.metadata = f"Dependency {unvalidated} is invalid: {reason}"
+                cls._UNVALIDATED[variant_key] = variant_key.metadata
+                invalid_key_buffer.add(variant_key)
+                continue
+
             try:
                 variant_config = config.model_copy(
                     update=variant_info["values"], deep=True
                 )
             except pydantic.ValidationError as validation_error:
                 variant_key.metadata = repr(validation_error)
+                cls._UNVALIDATED[variant_key] = variant_key.metadata
                 invalid_key_buffer.add(variant_key)
                 continue
 
@@ -1917,7 +1933,6 @@ class Registry:
             validation_result = resolved_config.validate_conditions(strict=False)
 
             if validation_result.passed:
-                keys.add(variant_key)
                 valid_key_buffer.add(variant_key)
             else:
                 variant_key.metadata = validation_result.stack_trace
@@ -1930,14 +1945,58 @@ class Registry:
 
         if validation_result.passed:
             valid_key_buffer.add(key)
-            keys.add(key)
         else:
             key.metadata = validation_result.stack_trace
             invalid_key_buffer.add(key)
 
         config.expanded = True
 
-        return keys
+        return cls._expansion(key)
+
+    @classmethod
+    def _expansion(cls, key: RegistrationKey[Any]) -> Set[RegistrationKey[Any]]:
+        """A key plus the variant keys derived from it, valid or not.
+
+        Invalid keys are included on purpose: a parent derives one combination
+        per key its dependency expands to, and a combination using an invalid
+        key is rejected with that key's reason. Returning only the valid keys
+        from a first expansion, and every key from a cached one, made a parent's
+        combinations depend on whether its dependency had been expanded before.
+
+        Only "variant" edges count. Taking every out-edge also swept in the
+        "child" edges to the key's dependencies, so a caller received another
+        configuration's key as though it were an alternative to this one, and
+        generated a spurious parent variant from it.
+        """
+        return {
+            child
+            for _, child, edge_type in cls._DEPENDENCY_DAG.out_edges(key, data="type")
+            if edge_type == "variant"
+        } | {key}
+
+    @classmethod
+    def _prune_variant_keys(cls, keep: Callable[[RegistrationKey[Any]], bool]) -> None:
+        """Drop the keys that fail *keep* from every scalar dependency's variants.
+
+        Expansion writes a dependency's derived keys into the variants of the
+        parameter holding it, rejected ones included, because the parent needs
+        them to derive and reject its own combinations. Once that is done, a
+        rejected key left there is one that nothing can retrieve.
+        """
+        for info in cls._REGISTRY.values():
+            config = info.config
+            if config is None:
+                continue
+            for name, field in config.fields.items():
+                if config.dependency_shape(field_name=name, field=field) is not (
+                    DependencyShape.SCALAR
+                ):
+                    continue
+                config.meta[name].variants = [
+                    variant
+                    for variant in config.meta[name].variants
+                    if not isinstance(variant, RegistrationKey) or keep(variant)
+                ]
 
     # Registration APIs
 
@@ -2249,7 +2308,9 @@ class Registry:
         Container shapes survive: a ``list[RegistrationKey]`` field becomes a
         list of configurations in the same order, a ``dict[str, RegistrationKey]``
         keeps its labels. Members that are already resolved are left alone, so
-        the call is idempotent.
+        the call is idempotent. A variant key that resolution rejected because
+        its copy failed pydantic validation stays a key, since no configuration
+        was ever registered under it.
 
         This runs on throwaway copies during validation. The *registered*
         configuration keeps its raw keys, which is what components receive --
@@ -2258,6 +2319,15 @@ class Registry:
 
         def resolve(dependency_key: RegistrationKey[Any]) -> Any:
             return Registry.retrieve_configuration(registration_key=dependency_key)
+
+        def resolve_variant(dependency_key: RegistrationKey[Any]) -> Any:
+            # A dependency variant that failed pydantic validation is never
+            # registered; expand_configuration rejects the combinations using
+            # it, so it stays a key here rather than stopping resolution. Any
+            # other unregistered key still raises NotRegisteredException.
+            if dependency_key in Registry._UNVALIDATED:
+                return dependency_key
+            return resolve(dependency_key)
 
         for dependency_name, dependency in config.dependencies.items():
             resolved = map_dependency_keys(dependency, resolve)
@@ -2268,7 +2338,7 @@ class Registry:
                 object.__setattr__(config, dependency_name, resolved)
 
             config.meta[dependency_name].variants = [
-                map_dependency_keys(variant_value, resolve)
+                map_dependency_keys(variant_value, resolve_variant)
                 for variant_value in config.meta[dependency_name].variants
             ]
 

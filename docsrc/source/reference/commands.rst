@@ -172,7 +172,8 @@ them straight back:
     ]
 
 Entries in ``invalid_keys.json`` carry an extra ``reason`` field describing the
-constraint or condition that rejected them.
+constraint or condition that rejected them. A key rejected because a dependency
+it uses is invalid names that dependency and carries its reason.
 
 Valid and invalid keys are also logged to the console at ``INFO`` level.
 
