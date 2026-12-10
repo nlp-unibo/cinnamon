@@ -1,7 +1,10 @@
+from typing import List
+
 import pytest
 
 from cinnamon.configuration import Configuration, Param
 from cinnamon.registry import (
+    ConfigurationInfo,
     RegistrationKey,
     Registry,
     register,
@@ -667,6 +670,11 @@ def test_dag_resolution_rejects_dependents_of_unvalidated_variant(reset_registry
         in reasons["name=parent--tags=['leaf.rate=1.5']--namespace=testing"]
     )
 
+    # Combinations rejected before their configuration could be built are
+    # not registered.
+    for key in invalid_keys:
+        assert not Registry.in_registry(key), key
+
     # No parameter is left offering a key that nothing can retrieve.
     for name, field in [("parent", "leaf"), ("grandparent", "parent")]:
         config = Registry.retrieve_configuration(name=name, namespace="testing")
@@ -690,6 +698,254 @@ def test_direct_expansion_rejects_dependents_of_unvalidated_variant(
         expanded |= Registry.expand_configuration(key=key)
 
     assert {str(key) for key in expanded} == _RANGED_VALID | _RANGED_INVALID
+
+
+_CONDITION_PROJECT = """\
+from cinnamon.configuration import Configuration, Param
+from cinnamon.registry import RegistrationKey, Registry, register
+
+
+class Leaf(Configuration):
+    width: int = Param(64, variants=[48, 49])
+
+    def model_post_init(self, context) -> None:
+        super().model_post_init(context)
+        self.add_condition(name="even", condition=lambda c: c.width % 2 == 0)
+
+
+class Parent(Configuration):
+    leaf: RegistrationKey = Param(RegistrationKey(name="leaf", namespace="pruning"))
+
+
+class Plain(Configuration):
+    size: int = Param(1, variants=[2])
+
+
+class PlainParent(Configuration):
+    plain: RegistrationKey = Param(RegistrationKey(name="plain", namespace="pruning"))
+
+
+@register
+def registrations():
+    Registry.register_configuration(config=Leaf(), name="leaf", namespace="pruning")
+    Registry.register_configuration(
+        config=Parent(), name="parent", namespace="pruning"
+    )
+    Registry.register_configuration(config=Plain(), name="plain", namespace="pruning")
+    Registry.register_configuration(
+        config=PlainParent(), name="plain_parent", namespace="pruning"
+    )
+"""
+
+
+def test_build_drops_rejected_keys_from_dependency_variants(reset_registry, tmp_path):
+    """``build`` removes invalid keys from the registry, and from variant lists.
+
+    ``width=49`` fails a condition, so its key is registered during resolution
+    and removed by ``build``. The parent's variants must not keep offering it.
+    """
+    (tmp_path / "configurations").mkdir()
+    (tmp_path / "configurations" / "regs.py").write_text(_CONDITION_PROJECT)
+
+    valid_keys, invalid_keys = Registry.build(directory=tmp_path)
+
+    assert "name=leaf--tags=['width=49']--namespace=pruning" in map(str, invalid_keys)
+    parent = Registry.retrieve_configuration(name="parent", namespace="pruning")
+    assert [str(key) for key in parent.meta.leaf.variants] == [
+        "name=leaf--tags=['width=48']--namespace=pruning"
+    ]
+    # A parameter whose variants are all valid is left as it was.
+    plain_parent = Registry.retrieve_configuration(
+        name="plain_parent", namespace="pruning"
+    )
+    assert [str(key) for key in plain_parent.meta.plain.variants] == [
+        "name=plain--tags=['size=2']--namespace=pruning"
+    ]
+
+
+def test_pruning_skips_registrations_without_a_configuration(reset_registry):
+    """A stored entry without a configuration has no variants to prune."""
+    _register_ranged_chain()
+    ghost = RegistrationKey(name="ghost", namespace="testing")
+    Registry._REGISTRY[ghost] = ConfigurationInfo(config=None)
+
+    _, invalid_keys = Registry.dag_resolution()
+
+    assert _RANGED_INVALID <= {str(key) for key in invalid_keys}
+
+
+class _EvenLeaf(Configuration):
+    width: int = Param(64, variants=[48, 49])
+
+    def model_post_init(self, context) -> None:
+        super().model_post_init(context)
+        self.add_condition(name="even", condition=lambda c: c.width % 2 == 0)
+
+
+class _OddDefaultLeaf(_EvenLeaf):
+    width: int = Param(49, variants=[48])
+
+
+class _EvenMid(Configuration):
+    leaf: RegistrationKey = Param(RegistrationKey(name="leaf", namespace="testing"))
+
+
+class _EvenTop(Configuration):
+    mid: RegistrationKey = Param(RegistrationKey(name="mid", namespace="testing"))
+
+
+def _register_even_chain(leaf_class):
+    for config_class, name in [
+        (leaf_class, "leaf"),
+        (_EvenMid, "mid"),
+        (_EvenTop, "top"),
+    ]:
+        Registry.register_configuration(
+            config=config_class(), name=name, namespace="testing"
+        )
+
+
+def test_a_condition_failure_invalidates_every_ancestor(reset_registry):
+    """A key failing a condition two levels down invalidates the top key too.
+
+    A parent's conditions see its dependencies resolved one level deep, so the
+    grandparent of a failing key used to come out valid, naming a dependency
+    that ``build`` then removed.
+    """
+    _register_even_chain(_EvenLeaf)
+
+    valid_keys, invalid_keys = Registry.dag_resolution()
+
+    reasons = {str(key): key.metadata for key in invalid_keys}
+    assert set(reasons) == {
+        "name=leaf--tags=['width=49']--namespace=testing",
+        "name=mid--tags=['leaf.width=49']--namespace=testing",
+        "name=top--tags=['mid.leaf.width=49']--namespace=testing",
+    }
+    top_reason = reasons["name=top--tags=['mid.leaf.width=49']--namespace=testing"]
+    assert "name=mid--tags=['leaf.width=49']" in top_reason
+    assert "Condition even failed" in top_reason
+    assert "name=top--tags=['mid.leaf.width=48']--namespace=testing" in map(
+        str, valid_keys
+    )
+    # As up to 3.1.0, a combination over a dependency that failed a condition
+    # is registered, so it can still be inspected after dag_resolution.
+    for key in invalid_keys:
+        assert Registry.in_registry(key), key
+
+
+def test_an_invalid_default_invalidates_the_ancestors_default(reset_registry):
+    """The same holds for registered keys, not only for derived ones."""
+    _register_even_chain(_OddDefaultLeaf)
+
+    valid_keys, invalid_keys = Registry.dag_resolution()
+
+    assert {str(key) for key in invalid_keys} == {
+        "name=leaf--namespace=testing",
+        "name=mid--namespace=testing",
+        "name=top--namespace=testing",
+    }
+    assert {str(key) for key in valid_keys} == {
+        "name=leaf--tags=['width=48']--namespace=testing",
+        "name=mid--tags=['leaf.width=48']--namespace=testing",
+        "name=top--tags=['mid.leaf.width=48']--namespace=testing",
+    }
+
+
+class _PlainLeaf(Configuration):
+    size: int = Param(1, variants=[2])
+
+
+class _PlainParent(Configuration):
+    plain: RegistrationKey = Param(RegistrationKey(name="plain", namespace="testing"))
+
+
+class _ListParent(Configuration):
+    leaves: List[RegistrationKey] = Param(
+        [RegistrationKey(name="leaf", namespace="testing")],
+        variants=[[RegistrationKey(name="odd", namespace="testing")]],
+    )
+
+
+class _ListTop(Configuration):
+    group: RegistrationKey = Param(RegistrationKey(name="group", namespace="testing"))
+
+
+def test_a_rejected_container_member_invalidates_every_ancestor(reset_registry):
+    """Members of a list dependency propagate rejection like scalar ones.
+
+    The declared container variant names ``odd``, whose default fails a
+    condition. The combination using it, and the key above that, are rejected;
+    the container's declared variants are left as they are, since their
+    positions are what the ``variant-<i>`` tags refer to.
+    """
+    for config_class, name in [
+        (_EvenLeaf, "leaf"),
+        (_OddDefaultLeaf, "odd"),
+        (_ListParent, "group"),
+        (_ListTop, "top"),
+        (_PlainLeaf, "plain"),
+        (_PlainParent, "plain_parent"),
+    ]:
+        Registry.register_configuration(
+            config=config_class(), name=name, namespace="testing"
+        )
+
+    valid_keys, invalid_keys = Registry.dag_resolution()
+
+    reasons = {str(key): key.metadata for key in invalid_keys}
+    group_key = "name=group--tags=['leaves=variant-1']--namespace=testing"
+    top_key = "name=top--tags=['group.leaves=variant-1']--namespace=testing"
+    assert "name=odd--namespace=testing" in reasons[group_key]
+    assert group_key in reasons[top_key]
+    assert "name=group--namespace=testing" in map(str, valid_keys)
+
+    group = Registry.retrieve_configuration(name="group", namespace="testing")
+    assert group.meta.leaves.variants == [
+        [RegistrationKey(name="odd", namespace="testing")]
+    ]
+    plain_parent = Registry.retrieve_configuration(
+        name="plain_parent", namespace="testing"
+    )
+    assert [str(key) for key in plain_parent.meta.plain.variants] == [
+        "name=plain--tags=['size=2']--namespace=testing"
+    ]
+
+
+def test_resolution_without_rejections_leaves_variant_lists_alone(reset_registry):
+    Registry.register_configuration(
+        config=_PlainLeaf(), name="plain", namespace="testing"
+    )
+    Registry.register_configuration(
+        config=_PlainParent(), name="plain_parent", namespace="testing"
+    )
+
+    _, invalid_keys = Registry.dag_resolution()
+
+    assert invalid_keys == set()
+    parent = Registry.retrieve_configuration(name="plain_parent", namespace="testing")
+    assert [str(key) for key in parent.meta.plain.variants] == [
+        "name=plain--tags=['size=2']--namespace=testing"
+    ]
+
+
+def test_a_failed_build_keeps_the_previous_rejections(reset_registry, tmp_path):
+    """``_REJECTED`` is registry state, so a failed build restores it too."""
+    good = tmp_path / "good"
+    (good / "configurations").mkdir(parents=True)
+    (good / "configurations" / "regs.py").write_text(_CONDITION_PROJECT)
+    broken = tmp_path / "broken"
+    (broken / "configurations").mkdir(parents=True)
+    (broken / "configurations" / "regs.py").write_text("raise RuntimeError('boom')\n")
+
+    Registry.build(directory=good)
+    rejected = dict(Registry._REJECTED)
+    assert "name=leaf--tags=['width=49']--namespace=pruning" in map(str, rejected)
+
+    with pytest.raises(Exception):
+        Registry.build(directory=broken)
+
+    assert Registry._REJECTED == rejected
 
 
 def test_resolve_configuration_still_reports_an_unknown_variant_key(reset_registry):

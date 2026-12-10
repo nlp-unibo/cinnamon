@@ -216,13 +216,31 @@ tagged ``sentences=2``". Every child variant carries a distinct ``param=value``
 tag, so every parent key is distinct, and the hierarchy stays readable however
 deep the nesting goes.
 
-**A parent key derived from an invalid child variant is invalid too.** The
-child variant may fail a condition, or fail Pydantic validation, as
-``Param(0.1, lt=1, variants=[1.5])`` does. Either way the parent key appears
-among the invalid keys, and its reason names the child key and carries the
-child's error, so a sweep containing one bad value still resolves the others.
-Until 3.1.1, a child variant failing Pydantic validation stopped resolution
-with ``NotRegisteredException`` instead.
+**A key whose dependency is invalid is invalid too, at any depth.** The
+dependency may fail a condition, or fail Pydantic validation, as
+``Param(0.1, lt=1, variants=[1.5])`` does. Either way every key above it
+appears among the invalid keys with the reason
+``Dependency <key> is invalid: <reason>``, which names the dependency and
+carries its error, nested once per level. A sweep containing one bad value
+therefore still resolves the others.
+
+A key rejected before its configuration could be built is not registered:
+one whose own values fail Pydantic validation, and one that uses such a key.
+Every other invalid key stays registered until ``Registry.build`` removes it,
+so ``Registry.dag_resolution`` alone leaves it available for inspection.
+
+.. versionchanged:: 3.1.1
+   A dependency variant failing Pydantic validation no longer stops resolution
+   with ``NotRegisteredException``. ``Registry.expand_configuration`` returns
+   the key and every key derived from it, valid or not, where a first
+   expansion used to return only the valid ones.
+
+.. versionchanged:: 3.1.2
+   A key failing a condition two or more levels down invalidates every key
+   above it, not only its parent. The reason of a key rejected for a
+   dependency that failed a condition starts with
+   ``Dependency <key> is invalid:``, where it used to be the dependency's own
+   error.
 
 The other way to vary a dependency is to name the alternatives yourself:
 
