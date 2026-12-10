@@ -20,6 +20,7 @@ from typing import (
     Callable,
     Dict,
     Generic,
+    Iterable,
     List,
     Set,
     Tuple,
@@ -1028,11 +1029,11 @@ class Registry:
     #: The tags variant expansion added to a derived key, as opposed to the
     #: tags its registration was given (issue #59).
     _GENERATED_TAGS: Dict[RegistrationKey[Any], frozenset[str]]
-    #: Derived keys that were never registered, with the reason: a variant whose
-    #: copy failed pydantic validation, or a combination that uses one. Kept on
-    #: the registry rather than in a caller's buffers, so every expansion and
-    #: resolution sees them, however it was called.
-    _UNVALIDATED: Dict[RegistrationKey[Any], str]
+    #: Every key resolution rejected, with the reason. A combination whose
+    #: dependency is here is rejected in turn, at any depth. Kept on the
+    #: registry rather than in a caller's buffers, so every expansion and
+    #: resolution sees it, however it was called.
+    _REJECTED: Dict[RegistrationKey[Any], str]
 
     _ROOT_KEY = RegistrationKey[Any](name="root", namespace="root")
     _DEPENDENCY_DAG: nx.DiGraph
@@ -1062,7 +1063,7 @@ class Registry:
         cls._REGISTRY = {}
         cls._VARIANT_VALUES = {}
         cls._GENERATED_TAGS = {}
-        cls._UNVALIDATED = {}
+        cls._REJECTED = {}
 
         cls.REGISTRATION_METHODS = {}
         cls.REGISTRATION_CONTEXT = RegistrationContext()
@@ -1084,7 +1085,7 @@ class Registry:
         "_REGISTRY",
         "_VARIANT_VALUES",
         "_GENERATED_TAGS",
-        "_UNVALIDATED",
+        "_REJECTED",
         "REGISTRATION_METHODS",
         "REGISTRATION_CONTEXT",
         "_EXP_MODULES",
@@ -1393,6 +1394,9 @@ class Registry:
             cls.restore(previous)
             raise
 
+        # dag_resolution already pruned the rejected keys that were never
+        # registered; the ones registered and now removed are left.
+        removed_registered = any(key in cls._REGISTRY for key in invalid_keys)
         cls._REGISTRY = {
             key: value for key, value in cls._REGISTRY.items() if key in valid_keys
         }
@@ -1406,7 +1410,8 @@ class Registry:
             for key, value in cls._GENERATED_TAGS.items()
             if key in valid_keys
         }
-        cls._prune_variant_keys(keep=lambda key: key in valid_keys)
+        if removed_registered:
+            cls._prune_variant_keys(keep=lambda key: key in valid_keys)
 
         return valid_keys, invalid_keys
 
@@ -1775,7 +1780,8 @@ class Registry:
 
         cls.expanded = True
         cls.check_graph_topology()
-        cls._prune_variant_keys(keep=lambda key: key not in cls._UNVALIDATED)
+        if any(cls._unregistered(key) for key in cls._REJECTED):
+            cls._prune_variant_keys(keep=lambda key: not cls._unregistered(key))
 
         return valid_key_buffer, invalid_key_buffer
 
@@ -1786,7 +1792,17 @@ class Registry:
         valid_key_buffer: Set[RegistrationKey[T]] | None = None,
         invalid_key_buffer: Set[RegistrationKey[T]] | None = None,
     ) -> Set[RegistrationKey[Any]]:
-        """Recursively expand configuration and dependencies."""
+        """Recursively expand configuration and dependencies.
+
+        Dependencies are expanded first. Each derived key, and the key itself,
+        is then validated and added to *valid_key_buffer* or
+        *invalid_key_buffer*. A key whose dependency was rejected is rejected
+        too, with that dependency's reason, however deep the dependency sits.
+
+        Returns:
+            the key plus every variant key derived from it, valid or not. Up to
+            3.1.0 a first expansion returned only the valid keys.
+        """
         valid_key_buffer = valid_key_buffer if valid_key_buffer is not None else set()
         invalid_key_buffer = (
             invalid_key_buffer if invalid_key_buffer is not None else set()
@@ -1884,36 +1900,30 @@ class Registry:
                 cls._DEPENDENCY_DAG.add_node(variant_key)
             cls._DEPENDENCY_DAG.add_edge(key, variant_key, type="variant")
 
-            # A dependency variant whose copy failed pydantic validation was
-            # never registered, so resolving this combination would raise
-            # NotRegisteredException. Reject the combination with the
-            # dependency's reason, as a failed condition would be. The key
-            # stays unregistered, so the parents of this key reject theirs too.
-            unvalidated = next(
-                (
-                    member
-                    for name, value in variant_info["values"].items()
-                    if name in dependencies
-                    for member in iter_dependency_keys(value)
-                    if member in cls._UNVALIDATED
-                ),
-                None,
+            dependency_values = [
+                variant_info["values"].get(name, value)
+                for name, value in dependencies.items()
+            ]
+
+            # A combination using a dependency that was never registered is
+            # rejected before its copy is built: resolving it would need a
+            # configuration that does not exist, so it is not registered either.
+            unregistered = cls._rejected_dependency(
+                dependency_values, among=cls._unregistered
             )
-            if unvalidated is not None:
-                reason = cls._UNVALIDATED[unvalidated]
-                variant_key.metadata = f"Dependency {unvalidated} is invalid: {reason}"
-                cls._UNVALIDATED[variant_key] = variant_key.metadata
-                invalid_key_buffer.add(variant_key)
+            if unregistered is not None:
+                cls._reject_for_dependency(
+                    variant_key, unregistered, invalid_key_buffer
+                )
                 continue
 
+            # A copy that fails pydantic validation is never registered.
             try:
                 variant_config = config.model_copy(
                     update=variant_info["values"], deep=True
                 )
             except pydantic.ValidationError as validation_error:
-                variant_key.metadata = repr(validation_error)
-                cls._UNVALIDATED[variant_key] = variant_key.metadata
-                invalid_key_buffer.add(variant_key)
+                cls._reject(variant_key, repr(validation_error), invalid_key_buffer)
                 continue
 
             if not Registry.in_registry(variant_key):
@@ -1927,6 +1937,14 @@ class Registry:
                     run_method=config_info.run_method,
                 )
 
+            # A combination using a dependency that failed a condition is
+            # registered and rejected, as it was up to 3.1.0, but with the
+            # dependency's reason, however deep the dependency sits.
+            rejected = cls._rejected_dependency(dependency_values)
+            if rejected is not None:
+                cls._reject_for_dependency(variant_key, rejected, invalid_key_buffer)
+                continue
+
             resolved_config = Registry.resolve_configuration(
                 config=variant_config.model_copy(deep=True)
             )
@@ -1935,23 +1953,93 @@ class Registry:
             if validation_result.passed:
                 valid_key_buffer.add(variant_key)
             else:
-                variant_key.metadata = validation_result.stack_trace
-                invalid_key_buffer.add(variant_key)
+                cls._reject(
+                    variant_key, validation_result.stack_trace, invalid_key_buffer
+                )
 
-        resolved_config = Registry.resolve_configuration(
-            config=config.model_copy(deep=True)
-        )
-        validation_result = resolved_config.validate_conditions(strict=False)
-
-        if validation_result.passed:
-            valid_key_buffer.add(key)
+        rejected = cls._rejected_dependency(dependencies.values())
+        if rejected is not None:
+            cls._reject_for_dependency(key, rejected, invalid_key_buffer)
         else:
-            key.metadata = validation_result.stack_trace
-            invalid_key_buffer.add(key)
+            resolved_config = Registry.resolve_configuration(
+                config=config.model_copy(deep=True)
+            )
+            validation_result = resolved_config.validate_conditions(strict=False)
+
+            if validation_result.passed:
+                valid_key_buffer.add(key)
+            else:
+                cls._reject(key, validation_result.stack_trace, invalid_key_buffer)
 
         config.expanded = True
 
-        return cls._expansion(key)
+        # The same keys ``_expansion`` returns, without building a graph view:
+        # this call added exactly the variant edges in ``derived``.
+        return set(derived) | {key}
+
+    @classmethod
+    def _reject(
+        cls,
+        key: RegistrationKey[Any],
+        reason: str,
+        invalid_key_buffer: Set[RegistrationKey[Any]],
+    ) -> None:
+        """Mark *key* invalid for this call and record it for every later one."""
+        key.metadata = reason
+        cls._REJECTED[key] = reason
+        invalid_key_buffer.add(key)
+
+    @classmethod
+    def _rejected_dependency(
+        cls,
+        dependency_values: Iterable[Any],
+        among: Callable[[RegistrationKey[Any]], bool] | None = None,
+    ) -> RegistrationKey[Any] | None:
+        """The first rejected key among *dependency_values*, if any.
+
+        Checking conditions alone does not reach this far: a parent's conditions
+        see its dependencies resolved one level deep, so a key rejected two
+        levels down left every ancestor above the first one valid, and
+        ``build`` then removed a dependency that a valid key still named.
+        Dependencies are expanded before their parents, so the record is
+        complete by the time a parent is checked. The caller passes the values
+        of the dependency fields, which it already knows, because computing
+        ``Configuration.dependencies`` again for every key was measurable.
+
+        Args:
+            dependency_values: the values of the dependency fields.
+            among: when given, only rejected keys it accepts count.
+        """
+        if not cls._REJECTED:
+            return None
+        return next(
+            (
+                member
+                for value in dependency_values
+                for member in iter_dependency_keys(value)
+                if member in cls._REJECTED and (among is None or among(member))
+            ),
+            None,
+        )
+
+    @classmethod
+    def _reject_for_dependency(
+        cls,
+        key: RegistrationKey[Any],
+        dependency: RegistrationKey[Any],
+        invalid_key_buffer: Set[RegistrationKey[Any]],
+    ) -> None:
+        """Reject *key* because *dependency* was rejected, with its reason."""
+        cls._reject(
+            key,
+            f"Dependency {dependency} is invalid: {cls._REJECTED[dependency]}",
+            invalid_key_buffer,
+        )
+
+    @classmethod
+    def _unregistered(cls, key: RegistrationKey[Any]) -> bool:
+        """Whether resolution rejected *key* before registering it."""
+        return key in cls._REJECTED and not cls.in_registry(key)
 
     @classmethod
     def _expansion(cls, key: RegistrationKey[Any]) -> Set[RegistrationKey[Any]]:
@@ -1982,21 +2070,30 @@ class Registry:
         parameter holding it, rejected ones included, because the parent needs
         them to derive and reject its own combinations. Once that is done, a
         rejected key left there is one that nothing can retrieve.
+
+        Container dependencies are left alone. Their variants are declared, not
+        derived, and their positions are the ``variant-<i>`` indexes of the
+        derived keys' tags, so dropping one would shift what later ones mean.
         """
         for info in cls._REGISTRY.values():
             config = info.config
             if config is None:
                 continue
             for name, field in config.fields.items():
+                variants = config.meta[name].variants
+                if not variants:
+                    continue
                 if config.dependency_shape(field_name=name, field=field) is not (
                     DependencyShape.SCALAR
                 ):
                     continue
-                config.meta[name].variants = [
+                kept = [
                     variant
-                    for variant in config.meta[name].variants
+                    for variant in variants
                     if not isinstance(variant, RegistrationKey) or keep(variant)
                 ]
+                if len(kept) != len(variants):
+                    config.meta[name].variants = kept
 
     # Registration APIs
 
@@ -2308,9 +2405,8 @@ class Registry:
         Container shapes survive: a ``list[RegistrationKey]`` field becomes a
         list of configurations in the same order, a ``dict[str, RegistrationKey]``
         keeps its labels. Members that are already resolved are left alone, so
-        the call is idempotent. A variant key that resolution rejected because
-        its copy failed pydantic validation stays a key, since no configuration
-        was ever registered under it.
+        the call is idempotent. A variant key that resolution rejected before
+        registering it stays a key, since no configuration exists under it.
 
         This runs on throwaway copies during validation. The *registered*
         configuration keeps its raw keys, which is what components receive --
@@ -2321,11 +2417,11 @@ class Registry:
             return Registry.retrieve_configuration(registration_key=dependency_key)
 
         def resolve_variant(dependency_key: RegistrationKey[Any]) -> Any:
-            # A dependency variant that failed pydantic validation is never
-            # registered; expand_configuration rejects the combinations using
+            # A dependency variant rejected before registration has no
+            # configuration; expand_configuration rejects the combinations using
             # it, so it stays a key here rather than stopping resolution. Any
             # other unregistered key still raises NotRegisteredException.
-            if dependency_key in Registry._UNVALIDATED:
+            if Registry._unregistered(dependency_key):
                 return dependency_key
             return resolve(dependency_key)
 
