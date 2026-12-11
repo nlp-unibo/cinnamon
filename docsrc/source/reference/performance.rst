@@ -35,6 +35,13 @@ validated. If a project is slow to resolve, that is where the time is, and the
 number to look at is how many configurations the sweep expands to rather than
 how many you wrote.
 
+The model assumes that each parameter has a handful of values. Every derived
+configuration also copies the variant list it was derived from, so a single
+parameter swept over thousands of values costs more than the model predicts,
+and the gap grows with the width of the sweep. One parameter with 1,000 values
+and one configuration depending on it resolves in about 0.6 s, where the model
+predicts 0.23 s. The ``sweep`` shapes of the benchmark measure this case.
+
 The constants belong to one machine. **Do not trust them; reproduce them:**
 
 .. code-block:: bash
@@ -109,7 +116,14 @@ That gives an exact invariant rather than an estimate:
 which ``tests/test_scaling.py`` asserts as an equality on every graph shape. It
 is a deterministic count rather than a duration, so it holds on a busy CI runner
 and fails the moment anything starts revisiting nodes. A quadratic regression
-cannot pass it.
+in the number of expansions cannot pass it.
+
+The count does not cover what each expansion copies. Every configuration derived
+from a dependent used to deep-copy the dependent's metadata, which holds every
+key of the dependency as a variant, only for the copy to be discarded: one sweep
+over 1,000 values took about 10 s to resolve. ``tests/test_scaling.py`` now also
+counts the keys copied while resolving a wide sweep, and requires that doubling
+the sweep at most doubles them.
 
 =============================================
 Depth

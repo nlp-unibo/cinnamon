@@ -441,6 +441,27 @@ def test_model_copy_without_update_preserves_instance_metadata():
     assert config.meta["x"].variants == ["instance-only"]
 
 
+def test_model_copy_with_update_does_not_copy_instance_metadata():
+    """The update path rebuilds metadata from the class, so it never copies it.
+
+    Copying it was discarded work that grew with the number of variants, and
+    made resolving one wide sweep quadratic in its width.
+    """
+
+    class Uncopyable:
+        def __deepcopy__(self, memo):
+            raise AssertionError("the instance metadata was deep-copied")
+
+    config = ConfigWithVariants()
+    config.meta["x"].variants = [Uncopyable()]
+
+    copied = config.model_copy(update={"x": 2}, deep=True)
+
+    assert copied.x == 2
+    assert copied.meta["x"].variants == [2, 3]
+    assert isinstance(config.meta["x"].variants[0], Uncopyable)
+
+
 def test_model_copy_with_update_still_validates():
     """An update is validated: model_copy does not bypass field constraints."""
     with pytest.raises(pydantic.ValidationError):

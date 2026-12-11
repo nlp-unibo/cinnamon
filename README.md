@@ -145,7 +145,7 @@ for the complete walkthrough.
 ## Performance
 
 Resolution is **linear** in the size of your project, in all three directions
-that can grow:
+that can grow, as long as each parameter has a handful of values:
 
 ```
 resolution ≈ 0.034 ms × registrations
@@ -162,7 +162,9 @@ everything. That is what binding components by import path buys, and why
 Variant configurations are the expensive term, about three times a plain
 registration, because each is copied, resolved and validated. If resolution
 feels slow, the number to look at is how many configurations your sweep expands
-to, not how many you wrote.
+to, not how many you wrote. A single parameter swept over thousands of values
+costs more than the model predicts, since every derived configuration also
+copies the variant list it came from: 1,000 values resolve in about 0.6 s.
 
 Those constants belong to one machine. Reproduce them on yours:
 

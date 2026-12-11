@@ -170,6 +170,63 @@ def test_doubling_the_graph_doubles_the_work(reset_registry):
     assert large < 2.1 * small
 
 
+def _count_key_copies(values: int) -> int:
+    """How many times resolution copies a ``RegistrationKey`` for one wide sweep.
+
+    A model sweeps one parameter over *values* values and a task depends on the
+    model, so the task holds *values* model keys as dependency variants and
+    derives *values* configurations of its own.
+    """
+
+    class SweptModel(Configuration):
+        rate: float = Param(0.0, variants=[i / 1000 for i in range(1, values)])
+
+    class SweptTask(Configuration):
+        model: RegistrationKey = Param(
+            RegistrationKey(name="swept_model", namespace=NAMESPACE)
+        )
+
+    Registry.register_configuration(
+        config=SweptModel(), name="swept_model", namespace=NAMESPACE
+    )
+    Registry.register_configuration(
+        config=SweptTask(), name="swept_task", namespace=NAMESPACE
+    )
+
+    copies = 0
+    original = RegistrationKey.__reduce_ex__
+
+    def counting(self, protocol):
+        nonlocal copies
+        copies += 1
+        return original(self, protocol)
+
+    RegistrationKey.__reduce_ex__ = counting  # type: ignore[method-assign]
+    try:
+        valid, _ = Registry.dag_resolution()
+    finally:
+        RegistrationKey.__reduce_ex__ = original  # type: ignore[method-assign]
+    assert sum(key.name == "swept_task" for key in valid) == values
+    return copies
+
+
+def test_doubling_a_wide_sweep_at_most_doubles_the_key_copies(
+    reset_registry,
+):
+    """Doubling a sweep doubles the key copies, rather than quadrupling them.
+
+    Every configuration derived from the task used to deep-copy the metadata of
+    the task, which holds all the model keys as variants, only for
+    ``model_validate`` to discard the copy. One wide sweep then cost time
+    quadratic in its width: 1,000 values took about 10 s to resolve.
+    """
+    small = _count_key_copies(50)
+    Registry.initialize()
+    large = _count_key_copies(100)
+
+    assert large < 2.1 * small
+
+
 @pytest.mark.parametrize("parents_first", [False, True], ids=["children", "parents"])
 def test_a_deep_chain_resolves_whatever_order_it_was_registered_in(
     parents_first, reset_registry
