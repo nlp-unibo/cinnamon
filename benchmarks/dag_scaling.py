@@ -8,7 +8,7 @@ The documentation quotes a cost model. Absolute milliseconds are a property of
 the machine that produced them, so rather than asking anyone to trust the
 numbers on the page, this reproduces them: run it, and compare.
 
-Four shapes, because "how does it scale" has more than one answer depending on
+Five shapes, because "how does it scale" has more than one answer depending on
 what you add:
 
 ``flat``
@@ -23,9 +23,16 @@ what you add:
 ``variants``
     Registrations that expand. Isolates the cost of a derived configuration,
     which is the expensive one: it is copied, resolved and validated.
+``sweep``
+    One parameter swept over many values, and one configuration depending on
+    it: a single wide grid search.
 
-What the shapes have in common is more interesting than the constants: every one
-of them is linear. Doubling the input doubles the time, in all four directions.
+What the first four shapes have in common is more interesting than the
+constants: every one of them is linear. Doubling the input doubles the time.
+``sweep`` is the exception the model does not capture. Each derived
+configuration also copies the variant list it was derived from, so the cost of
+one sweep grows faster than its width, and the model underestimates it more the
+wider the sweep is.
 """
 
 import platform
@@ -150,6 +157,44 @@ def variants(n: int, each: int) -> Shape:
     )
 
 
+def sweep(values: int) -> Shape:
+    """One parameter swept over *values* values, and one configuration depending on it.
+
+    The dependent holds every derived key of the swept configuration as a
+    dependency variant, so this is the shape of a single wide grid search.
+    """
+
+    def build() -> None:
+        swept = type(
+            "Swept",
+            (Configuration,),
+            {
+                "__annotations__": {"rate": float},
+                "rate": Param(0.0, variants=[i / 10_000 for i in range(1, values)]),
+            },
+        )
+        dependent = type(
+            "SweepDependent",
+            (Configuration,),
+            {
+                "__annotations__": {"swept": RegistrationKey},
+                "swept": Param(RegistrationKey(name="swept", namespace=NAMESPACE)),
+            },
+        )
+        Registry.register_configuration(
+            config=swept(), name="swept", namespace=NAMESPACE
+        )
+        Registry.register_configuration(
+            config=dependent(), name="dependent", namespace=NAMESPACE
+        )
+
+    return (
+        f"sweep {values}",
+        build,
+        {"registrations": 2, "edges": 1, "variant_keys": 2 * (values - 1)},
+    )
+
+
 def measure(build: Callable[[], None], repeats: int = 3) -> float:
     """Best of *repeats*, in milliseconds.
 
@@ -181,6 +226,7 @@ QUICK_SHAPES: List[Shape] = [
     chain(50),
     fanout(10, 5),
     variants(25, 4),
+    sweep(50),
 ]
 
 SHAPES: List[Shape] = [
@@ -197,6 +243,9 @@ SHAPES: List[Shape] = [
     variants(250, 4),
     variants(500, 4),
     variants(250, 8),
+    sweep(250),
+    sweep(500),
+    sweep(1000),
 ]
 
 

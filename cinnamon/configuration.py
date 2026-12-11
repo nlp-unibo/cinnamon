@@ -390,11 +390,20 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
         registry's DAG construction depends on variant metadata coming from the
         class.
         """
-        model_copy = super().model_copy(update=update, deep=deep)
-
         if update is None:
-            validated = model_copy
+            validated = super().model_copy(deep=deep)
         else:
+            # ``model_validate`` below rebuilds ``_instance_meta`` from the class,
+            # so a deep copy of this instance's metadata would be discarded unread.
+            # It is also the expensive part: a configuration whose dependency
+            # derives N keys holds those N keys as variants, and every one of its
+            # N derived copies used to copy all of them, which made resolution
+            # quadratic in N. The memo maps the metadata to an empty dict instead;
+            # field values and conditions are deep-copied exactly as before.
+            source = (
+                copy.deepcopy(self, {id(self._instance_meta): {}}) if deep else self
+            )
+            model_copy = super(Configuration, source).model_copy(update=update)
             validated = self.model_validate(model_copy.model_dump(mode="python"))
 
         # propagate private attributes that model_validate doesn't touch
