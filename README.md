@@ -1,6 +1,11 @@
 <div align="center">
 
-# cinnamon
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/logo.svg" alt="cinnamon" width="420">
+  </picture>
+</h1>
 
 **A lightweight Python framework for decoupling configuration from code logic.**
 
