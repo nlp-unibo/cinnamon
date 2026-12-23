@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import itertools
 import logging
 import re
@@ -50,7 +51,7 @@ C = TypeVar("C", bound="Configuration")
 Constructor = Callable[[Any], C]
 Condition = Callable[["Configuration"], bool]
 
-__all__ = ["Configuration", "C", "Param"]
+__all__ = ["Configuration", "C", "Param", "condition"]
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,34 @@ class ConditionInfo:
             tags=None if self.tags is None else set(self.tags),
             description=self.description,
         )
+
+
+F = TypeVar("F", bound=Callable[[Any], bool])
+
+
+def condition(func: F) -> F:
+    """
+    Declare a method of a ``Configuration`` as one of its conditions.
+
+    .. code-block:: python
+
+       class ModelConfig(Configuration):
+           hidden_size: int = Param(64, ge=1)
+           num_heads: int = Param(4, ge=1)
+
+           @condition
+           def heads_divide_hidden_size(self) -> bool:
+               \"\"\"Every head gets the same share of the hidden size.\"\"\"
+               return self.hidden_size % self.num_heads == 0
+
+    The method name is the name of the condition, and the docstring its
+    description. Every instance of the class and of its subclasses holds the
+    condition, which is evaluated when :meth:`Configuration.add_condition` ones
+    are. A subclass replaces it by defining a method of the same name, decorated
+    or not.
+    """
+    func._cinnamon_condition = True  # type: ignore[attr-defined]
+    return func
 
 
 class ParamMeta:
@@ -275,6 +304,9 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
 
     meta: ClassVar[MetaDescriptor] = MetaDescriptor()
 
+    #: The methods decorated with ``condition``, by name.
+    _declared_conditions: ClassVar[dict[str, ConditionInfo]] = {}
+
     model_config = ConfigDict(
         validate_default=True, validate_assignment=True, extra="forbid"
     )
@@ -301,6 +333,7 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
 
         # Safely assign to our private attribute using object.__setattr__
         object.__setattr__(self, "_instance_meta", instance_map)
+        self._conditions.update(self._declared_conditions)
 
     @classmethod
     def retrieve(
@@ -345,6 +378,26 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
         super().__pydantic_init_subclass__(**kwargs)
+
+        # The names come from every base and the functions from this class, so an
+        # override that is not decorated still replaces the condition rather than
+        # silently removing it. Base classes come first.
+        names = dict.fromkeys(
+            name
+            for base in reversed(cls.__mro__)
+            for name, value in vars(base).items()
+            # Pydantic's placeholders in an incomplete class rebuild it when read.
+            if inspect.isfunction(value)
+            and getattr(value, "_cinnamon_condition", False)
+        )
+        cls._declared_conditions = {
+            name: ConditionInfo(
+                condition=getattr(cls, name),
+                description=inspect.getdoc(getattr(cls, name)),
+                tags=None,
+            )
+            for name in names
+        }
 
         inherited = False
         for field_name, field_info in cls.model_fields.items():
