@@ -272,6 +272,18 @@ class RegistrationKey(Generic[T]):
         self.__dict__.update(state)
         self._hash = hash(str(self))
 
+    def __deepcopy__(self, memo: Dict[int, Any]) -> RegistrationKey[T]:
+        """Copy the key without the generic, much slower, ``deepcopy`` protocol.
+
+        Resolution copies every key a configuration holds. All attributes are
+        immutable except ``special_tags``.
+        """
+        copied = object.__new__(type(self))
+        copied.__dict__.update(self.__dict__)
+        copied.special_tags = set(self.special_tags)
+        memo[id(self)] = copied
+        return copied
+
     def __str__(self) -> str:
         to_return = [f"name{self.KEY_VALUE_SEPARATOR}{self.name}"]
 

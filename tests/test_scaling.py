@@ -194,18 +194,18 @@ def _count_key_copies(values: int) -> int:
     )
 
     copies = 0
-    original = RegistrationKey.__reduce_ex__
+    original = RegistrationKey.__deepcopy__
 
-    def counting(self, protocol):
+    def counting(self, memo):
         nonlocal copies
         copies += 1
-        return original(self, protocol)
+        return original(self, memo)
 
-    RegistrationKey.__reduce_ex__ = counting  # type: ignore[method-assign]
+    RegistrationKey.__deepcopy__ = counting  # type: ignore[method-assign]
     try:
         valid, _ = Registry.dag_resolution()
     finally:
-        RegistrationKey.__reduce_ex__ = original  # type: ignore[method-assign]
+        RegistrationKey.__deepcopy__ = original  # type: ignore[method-assign]
     assert sum(key.name == "swept_task" for key in valid) == values
     return copies
 

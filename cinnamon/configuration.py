@@ -61,11 +61,26 @@ class ConditionInfo:
     tags: Tags
     description: str | None = None
 
+    # Here and in ``ParamMeta``, a direct copy avoids the generic ``deepcopy``
+    # protocol, which dominated the time of resolution.
+    def __deepcopy__(self, memo: dict[int, Any]) -> ConditionInfo:
+        return ConditionInfo(
+            condition=copy.deepcopy(self.condition, memo),
+            tags=None if self.tags is None else set(self.tags),
+            description=self.description,
+        )
+
 
 class ParamMeta:
     def __init__(self, tags: set[str], variants: list[Any]):
         self.tags = tags
         self.variants = variants
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> ParamMeta:
+        return ParamMeta(
+            tags=set(self.tags),
+            variants=copy.deepcopy(self.variants, memo),
+        )
 
     def __call__(self, schema: dict) -> None:
         pass

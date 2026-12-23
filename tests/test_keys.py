@@ -1,7 +1,9 @@
+import copy
 import json
 
 import pytest
 
+from cinnamon.configuration import ConditionInfo, ParamMeta
 from cinnamon.registry import RegistrationKey, json_default
 from cinnamon.utility.registration import match_tags
 from tests.fixtures import (
@@ -386,3 +388,36 @@ def test_the_rejection_message_names_every_offender():
 def test_unreadable_tags_report_the_key():
     with pytest.raises(ValueError, match="Could not read the tags"):
         RegistrationKey.from_string("name=n--tags=[1//2]--namespace=ns")
+
+
+def test_a_deep_copied_key_is_equal_and_isolated():
+    key = RegistrationKey(
+        name="model",
+        namespace="keys",
+        tags={"large"},
+        description="Large model",
+        special_tags={"__runnable"},
+    )
+
+    first, second = copy.deepcopy([key, key])
+    first.special_tags.add("marked")
+    first.metadata = "rejected"
+
+    assert first is second and first is not key
+    assert first == key and hash(first) == hash(key)
+    assert first.description == "Large model"
+    assert key.special_tags == {"__runnable"}
+    assert key.metadata is None
+
+
+def test_deep_copied_metadata_and_conditions_are_isolated():
+    meta = ParamMeta(tags={"a"}, variants=[[1, 2]])
+    condition = ConditionInfo(condition=bool, tags={"a"}, description="d")
+
+    meta_copy, condition_copy = copy.deepcopy((meta, condition))
+    meta_copy.tags.add("b")
+    meta_copy.variants[0].append(3)
+    condition_copy.tags.add("b")
+
+    assert (meta.tags, meta.variants) == ({"a"}, [[1, 2]])
+    assert condition == ConditionInfo(condition=bool, tags={"a"}, description="d")
