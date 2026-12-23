@@ -262,6 +262,16 @@ class RegistrationKey(Generic[T]):
     def __hash__(self) -> int:
         return self._hash
 
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        """Recompute the cached hash when unpickled or copied.
+
+        String hashes differ between processes, so a pickled hash is stale in any
+        process with another seed: an equal key created there would not be found
+        in a runtime installed from another process.
+        """
+        self.__dict__.update(state)
+        self._hash = hash(str(self))
+
     def __str__(self) -> str:
         to_return = [f"name{self.KEY_VALUE_SEPARATOR}{self.name}"]
 

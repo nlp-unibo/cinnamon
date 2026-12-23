@@ -7,8 +7,12 @@ These pin that the answer travels, and that a value which cannot travel is
 refused where it can still be attributed.
 """
 
+import os
 import pickle
+import subprocess
+import sys
 from multiprocessing import get_context
+from pathlib import Path
 
 import pytest
 
@@ -93,6 +97,33 @@ def test_a_process_that_built_nothing_builds_from_an_installed_runtime(
         name, x, y = pool.apply(build_in_worker, ((frozen, key("plain")),))
 
     assert (name, x, y) == ("BaseComponent", 1, 2)
+
+
+def test_a_key_created_in_another_process_is_found_in_an_installed_runtime(
+    reset_registry,
+):
+    """String hashes differ between processes, so a pickled hash is not reusable."""
+    register("plain", ChildConfig.default())
+    expand()
+    pickled = pickle.dumps((Registry.freeze_runtime(), str(key("plain"))))
+    script = (
+        "import pickle, sys\n"
+        "from cinnamon.registry import RegistrationKey, Registry\n"
+        "frozen, name = pickle.load(sys.stdin.buffer)\n"
+        "Registry.install_runtime(frozen)\n"
+        "print(Registry.from_key(RegistrationKey.from_string(name)).x)\n"
+    )
+
+    # Two fixed seeds: at most one can equal the seed of this process.
+    for seed in ("1", "2"):
+        done = subprocess.run(
+            [sys.executable, "-c", script],
+            input=pickled,
+            capture_output=True,
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            cwd=Path(__file__).parents[1],
+        )
+        assert done.stdout.strip() == b"1", done.stderr.decode()
 
 
 def test_a_nested_dependency_builds_through_the_installed_runtime(
