@@ -72,14 +72,20 @@ class ConditionInfo:
 
 
 class ParamMeta:
-    def __init__(self, tags: set[str], variants: list[Any]):
+    def __init__(
+        self, tags: set[str], variants: list[Any], own_constraints: bool = False
+    ):
         self.tags = tags
         self.variants = variants
+        #: Whether ``Param`` named a constraint, even as ``None``. Such a field
+        #: inherits none from the field it overrides.
+        self.own_constraints = own_constraints
 
     def __deepcopy__(self, memo: dict[int, Any]) -> ParamMeta:
         return ParamMeta(
             tags=set(self.tags),
             variants=copy.deepcopy(self.variants, memo),
+            own_constraints=self.own_constraints,
         )
 
     def __call__(self, schema: dict) -> None:
@@ -100,6 +106,7 @@ def Param(
         json_schema_extra=ParamMeta(
             tags=tags or set(),
             variants=variants or [],
+            own_constraints=not kwargs.keys().isdisjoint(FieldInfo.metadata_lookup),
         ),
         **kwargs,
     )
@@ -344,18 +351,33 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
             if field_info.json_schema_extra is None:
                 field_info.json_schema_extra = ParamMeta(tags=set(), variants=[])
             # An override that only changes the default keeps the description
-            # of the nearest base declaring the field.
-            if field_info.description is None:
-                field_info.description = next(
-                    (
-                        base.model_fields[field_name].description
-                        for base in cls.__mro__[1:]
-                        if issubclass(base, BaseModel)
-                        and field_name in base.model_fields
-                    ),
-                    None,
-                )
-                inherited |= field_info.description is not None
+            # and the constraints of the nearest base declaring the field.
+            base_field = next(
+                (
+                    base.model_fields[field_name]
+                    for base in cls.__mro__[1:]
+                    if issubclass(base, BaseModel) and field_name in base.model_fields
+                ),
+                None,
+            )
+            if base_field is None:
+                continue
+            if field_info.description is None and base_field.description is not None:
+                field_info.description = base_field.description
+                inherited = True
+            # A constraint of its own, or another type, redefines the range.
+            # ``ge=None`` counts as one, and leaves the field unconstrained.
+            own_constraints = getattr(
+                field_info.json_schema_extra, "own_constraints", False
+            )
+            if (
+                not own_constraints
+                and not field_info.metadata
+                and base_field.metadata
+                and field_info.annotation == base_field.annotation
+            ):
+                field_info.metadata = list(base_field.metadata)
+                inherited = True
         if inherited:
             # The schema was generated before this hook ran.
             cls.model_rebuild(force=True, raise_errors=False)

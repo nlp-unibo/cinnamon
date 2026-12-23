@@ -527,3 +527,63 @@ def test_override_inherits_description():
         == "Width of each layer."
     )
     assert TinyConfig().hidden_size == 4
+
+
+def test_override_inherits_constraints():
+    """A subclass that only changes a default keeps the parent's constraints."""
+
+    class ModelConfig(Configuration):
+        hidden_size: int = Param(64, ge=1)
+        dropout: float = Param(0.1, ge=0, lt=1)
+        name: str = Param("base", min_length=2)
+
+    class SmallConfig(ModelConfig):
+        hidden_size: int = Param(16)
+        dropout: float = 0.2
+        name: str = Param("s", min_length=1)
+
+    class TinyConfig(SmallConfig):
+        hidden_size: int = Param(4)
+
+    assert TinyConfig().values == {"hidden_size": 4, "dropout": 0.2, "name": "s"}
+    for invalid in ({"hidden_size": 0}, {"dropout": 1.0}, {"name": ""}):
+        with pytest.raises(pydantic.ValidationError):
+            TinyConfig(**invalid)
+    schema = TinyConfig.model_json_schema()["properties"]
+    assert schema["hidden_size"]["minimum"] == 1
+
+    class InvalidConfig(ModelConfig):
+        hidden_size: int = Param(0)
+
+    with pytest.raises(pydantic.ValidationError):
+        InvalidConfig()
+
+
+def test_override_drops_constraints_explicitly():
+    """Naming a constraint as ``None`` leaves the field unconstrained."""
+
+    class LossConfig(Configuration):
+        coefficient: float = Param(1.0, ge=0, description="Weight.")
+
+    class MaximizedConfig(LossConfig):
+        coefficient: float = Param(-1.0, ge=None)
+
+    class StrongerConfig(MaximizedConfig):
+        coefficient: float = Param(-2.0)
+
+    assert MaximizedConfig().coefficient == -1.0
+    assert StrongerConfig().coefficient == -2.0
+    assert MaximizedConfig.model_fields["coefficient"].description == "Weight."
+
+
+def test_override_with_another_type_drops_constraints():
+    """A new annotation redefines the field, so no constraint carries over."""
+
+    class ModelConfig(Configuration):
+        size: int = Param(64, ge=1)
+
+    class NamedConfig(ModelConfig):
+        size: str = Param("large")
+
+    assert NamedConfig().size == "large"
+    assert NamedConfig.model_fields["size"].metadata == []

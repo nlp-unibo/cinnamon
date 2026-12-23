@@ -112,6 +112,22 @@ For **discrete allowed values**, use ``Literal``:
     MyConfig(mode='train')  # ✓
     MyConfig(mode='other')  # ✗ ValidationError
 
+A subclass that overrides only the **default** of a field keeps the constraints and the
+description of its parent. A constraint of its own, or another type, replaces all the
+inherited constraints, and a constraint set to ``None`` removes them. Tags and variants
+are not inherited:
+
+.. code-block:: python
+
+    class SmallConfig(MyConfig):
+        x: int = Param(2)             # still 1 <= x <= 10
+
+    class WideConfig(MyConfig):
+        x: int = Param(2, ge=0)       # x >= 0, without an upper limit
+
+    class FreeConfig(MyConfig):
+        x: int = Param(-1, ge=None)   # any integer
+
 The same checks apply to **unknown names** and to **assignment**. A misspelled
 parameter is an error rather than a silent fall-back to the default, and a value
 set after construction is validated like one passed to the constructor:
