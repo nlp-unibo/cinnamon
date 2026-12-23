@@ -810,7 +810,7 @@ def test_cli_check_is_shallow_by_default(tmp_path, monkeypatch, capsys, reset_re
         CLEAN_PROJECT.replace(
             'name="tokenizer", namespace="nlp")',
             'name="tokenizer", namespace="nlp", component="json.encoder.JSONEncoder")',
-        ),
+        ).replace("    x: int = 1", "    indent: int = 1"),
     )
     monkeypatch.setattr("sys.argv", ["cmn-check", "-dir", str(project)])
 
@@ -824,13 +824,13 @@ def test_cli_check_is_shallow_by_default(tmp_path, monkeypatch, capsys, reset_re
 def test_cli_check_deep_flag_checks_signatures(
     tmp_path, monkeypatch, capsys, reset_registry
 ):
-    """A field the component cannot accept is only visible with --deep."""
+    """A required parameter without a field is only visible with --deep."""
     body = CLEAN_PROJECT.replace(
         "class Leaf(Configuration):\n    x: int = 1",
-        "class Leaf(Configuration):\n    unexpected: int = 1",
+        "class Leaf(Configuration):\n    msg: str = 'text'",
     ).replace(
         'name="tokenizer", namespace="nlp")',
-        'name="tokenizer", namespace="nlp", component="json.encoder.JSONEncoder")',
+        'name="tokenizer", namespace="nlp", component="json.decoder.JSONDecodeError")',
     )
     project = _write_project(tmp_path, body)
 
@@ -843,7 +843,7 @@ def test_cli_check_deep_flag_checks_signatures(
         cli.check()
 
     assert raised.value.code == 1
-    assert "does not accept in __init__" in capsys.readouterr().out
+    assert "requires parameters ['doc', 'pos']" in capsys.readouterr().out
 
 
 VARIANT_PROJECT = """
@@ -884,6 +884,57 @@ def test_cli_check_says_nothing_when_no_variant_is_indexed(
     cli.check()
 
     assert "Indexed Variants" not in capsys.readouterr().out
+
+
+REJECTED_PROJECT = """
+from cinnamon.configuration import Configuration, Param
+from cinnamon.registry import Registry, register
+
+class Model(Configuration):
+    size: int = Param({default}, variants=[2, 3])
+
+    def model_post_init(self, context):
+        super().model_post_init(context)
+        self.add_condition(lambda c: c.size != 3, name="size_is_not_three")
+
+@register
+def registrations():
+    Registry.register_configuration(Model(), name="model", namespace="nlp")
+"""
+
+
+def test_cli_check_fails_on_a_rejected_registered_key(
+    tmp_path, monkeypatch, capsys, reset_registry
+):
+    """It used to exit normally even when every key was rejected."""
+    project = _write_project(
+        tmp_path,
+        REJECTED_PROJECT.format(default=3).replace("[2, 3]", "[]"),
+    )
+    monkeypatch.setattr("sys.argv", ["cmn-check", "-dir", str(project)])
+
+    with pytest.raises(SystemExit) as raised:
+        cli.check()
+
+    assert raised.value.code == 1
+    output = capsys.readouterr().out
+    assert "[error] name=model--namespace=nlp" in output
+    assert "size_is_not_three" in output
+    assert "derived combination" not in output
+
+
+def test_cli_check_only_counts_rejected_combinations(
+    tmp_path, monkeypatch, capsys, reset_registry
+):
+    """Excluding combinations is what a condition is for, also with --strict."""
+    project = _write_project(tmp_path, REJECTED_PROJECT.format(default=1))
+    monkeypatch.setattr("sys.argv", ["cmn-check", "-dir", str(project), "--strict"])
+
+    cli.check()
+
+    output = capsys.readouterr().out
+    assert "1 derived combination(s) rejected." in output
+    assert "Rejected Keys" not in output
 
 
 def test_require_inquirer_returns_both_entry_points():

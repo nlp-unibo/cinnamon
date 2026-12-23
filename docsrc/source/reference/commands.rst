@@ -82,7 +82,7 @@ as a pre-commit or CI gate: it exits non-zero when it finds errors.
     cmn-check -dir . --strict     # warnings fail too
     cmn-check -dir . --deep       # also import components to check signatures
 
-It makes two passes.
+It makes three passes.
 
 **Keys.** Every dependency that resolves to nothing is reported *at once*, with the
 registrations that reference it and a ranked suggestion of what you probably meant:
@@ -101,6 +101,21 @@ registrations that reference it and a ranked suggestion of what you probably mea
 would otherwise take three runs to fix. It also warns about tags that differ only
 slightly from each other — ``tf-idf`` against ``tfidf``, ``IMDB`` against ``imdb`` —
 which resolve perfectly well today and are pure latent confusion.
+
+**Rejected keys.** A registered key that resolution rejects, because of a constraint, a
+condition, or a component that cannot be built from it, is an error, and is reported with
+its reason. Combinations of variants that are rejected are only counted, since excluding
+them is what constraints and conditions are for:
+
+.. code-block:: text
+
+    === Rejected Keys ===
+    [error] name=loader--tags=['imdb']--namespace=nlp
+      Configuration 'LoaderConfig' defines fields ['bach_size'] that component
+      'nlp.components.Loader' does not accept in __init__. Did you mean 'batch_size'
+      instead of 'bach_size'?
+
+    2 derived combination(s) rejected.
 
 **Indexed variants.** A variant of a list or a dict is tagged by position --
 ``losses=variant-1`` -- because a container has no short stable rendering. The
