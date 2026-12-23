@@ -178,9 +178,10 @@ it uses is invalid names that dependency and carries its reason.
 Valid and invalid keys are also logged to the console at ``INFO`` level.
 
 A ``RegistrationKey`` is **valid** if its bound ``Configuration`` passes all Pydantic
-field constraints and all ``add_condition`` conditions after dependency resolution.
-It is **invalid** if any constraint or condition fails, or if a required dependency
-could not be found.
+field constraints and all ``add_condition`` conditions after dependency resolution,
+and its component, if any, accepts the fields of the configuration.
+It is **invalid** if any constraint or condition fails, if its component cannot be
+built from it, or if a required dependency could not be found.
 
 
 =============================================

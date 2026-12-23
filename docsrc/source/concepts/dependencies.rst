@@ -224,6 +224,15 @@ appears among the invalid keys with the reason
 carries its error, nested once per level. A sweep containing one bad value
 therefore still resolves the others.
 
+**A key that its component cannot be built from is invalid.** This is the case
+when the configuration has a field that the component's ``__init__`` does not
+take, or when the component path names a module or class that its package does not
+hold. The source of the component is read first, and the component is imported
+only to confirm a problem found there, so a correct project resolves without
+importing any component. Two cases are left to ``cmn-check``: a required parameter
+without a field, which a parent may supply, and a top-level package that is not
+found, which may only be missing from this environment.
+
 A key rejected before its configuration could be built is not registered:
 one whose own values fail Pydantic validation, and one that uses such a key.
 Every other invalid key stays registered until ``Registry.build`` removes it,

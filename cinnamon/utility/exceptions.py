@@ -86,9 +86,12 @@ class NotRegisteredException(Exception):
         self,
         registration_key: "RegistrationKey",
         suggestions: "Optional[List[KeySuggestion]]" = None,
+        reason: Optional[str] = None,
     ):
         super(NotRegisteredException, self).__init__(
-            f"Could not find key {registration_key}. Did you register it?"
+            f"Key {registration_key} was rejected during resolution: {reason}"
+            if reason is not None
+            else f"Could not find key {registration_key}. Did you register it?"
             f"{_suggestion_block(suggestions)}"
         )
 

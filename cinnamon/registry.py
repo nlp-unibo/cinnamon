@@ -1859,6 +1859,9 @@ class Registry:
         if config.expanded:
             return cls._expansion(key)
 
+        # Every derived configuration has the same fields and component.
+        binding_problem = cls._binding_problem(config_info)
+
         # dependencies
         dependencies = config.dependencies
         for dependency_name, field in config.fields.items():
@@ -1995,7 +1998,9 @@ class Registry:
             )
             validation_result = resolved_config.validate_conditions(strict=False)
 
-            if validation_result.passed:
+            if binding_problem is not None:
+                cls._reject(variant_key, binding_problem, invalid_key_buffer)
+            elif validation_result.passed:
                 valid_key_buffer.add(variant_key)
             else:
                 cls._reject(
@@ -2011,7 +2016,9 @@ class Registry:
             )
             validation_result = resolved_config.validate_conditions(strict=False)
 
-            if validation_result.passed:
+            if binding_problem is not None:
+                cls._reject(key, binding_problem, invalid_key_buffer)
+            elif validation_result.passed:
                 valid_key_buffer.add(key)
             else:
                 cls._reject(key, validation_result.stack_trace, invalid_key_buffer)
@@ -2021,6 +2028,20 @@ class Registry:
         # The same keys ``_expansion`` returns, without building a graph view:
         # this call added exactly the variant edges in ``derived``.
         return set(derived) | {key}
+
+    @classmethod
+    def _binding_problem(cls, config_info: ConfigurationInfo) -> str | None:
+        """Why the component cannot be built from the configuration, if so."""
+        # The analyzer imports this module.
+        from cinnamon.utility.static_analyzer import binding_problem  # noqa: PLC0415
+
+        if config_info.component is None:
+            return None
+        return binding_problem(
+            component_path=config_info.component,
+            config=config_info.config,
+            load=lambda: cls._component_class(config_info),
+        )
 
     @classmethod
     def _reject(
@@ -2285,6 +2306,7 @@ class Registry:
             raise NotRegisteredException(
                 registration_key=registration_key,
                 suggestions=suggest_keys(registration_key, cls._REGISTRY),
+                reason=cls._REJECTED.get(registration_key),
             )
 
         config_info: ConfigurationInfo = cls._REGISTRY[registration_key]
@@ -2565,6 +2587,7 @@ class Registry:
             raise NotRegisteredException(
                 registration_key=parsed_key,
                 suggestions=suggest_keys(parsed_key, cls._REGISTRY),
+                reason=cls._REJECTED.get(parsed_key),
             )
 
         return cls._REGISTRY[parsed_key]
