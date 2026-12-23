@@ -45,6 +45,7 @@ from cinnamon.utility.dependencies import (
 from cinnamon.utility.exceptions import (
     AlreadyExpandedException,
     AlreadyRegisteredException,
+    ComponentModuleConflictException,
     DisconnectedGraphException,
     DuplicateNamespaceException,
     InvalidDirectoryException,
@@ -951,11 +952,13 @@ class ConfigurationInfo:
         - component: the ``Component`` class type as string
         - run_method: if any, the ``Component`` method to execute when instantiating the
         ``Component`` as runnable
+        - root: the scanned directory that registered the configuration, if any
     """
 
     config: cinnamon.configuration.Configuration
     component: str | None = None
     run_method: str | None = None
+    root: Path | None = None
 
 
 @dataclass
@@ -1074,6 +1077,13 @@ class Registry:
     _LOADED_MODULES: Set[str]
     _MODULE_MAPPING: Dict[str, Path]
     _EXP_NAMESPACES: List[str]
+
+    #: The directory whose registration scripts are running, if any.
+    _LOADING_ROOT: Path | None = None
+    #: Every directory this process ever loaded. Not reset: a component module
+    #: outlives the build that imported it, and may shadow the same-named module
+    #: of a project built later.
+    _SEEN_ROOTS: Set[Path] = set()
 
     REGISTRATION_METHODS: Dict[str, Callable | Buffered]
     REGISTRATION_CONTEXT: RegistrationContext
@@ -1607,6 +1617,7 @@ class Registry:
                 cls.add_to_sys_path(parent.as_posix(), append=True)
 
         cls._EXP_MODULES.add(directory)
+        cls._SEEN_ROOTS.add(directory)
 
         # What ``sys.modules`` held before this project was executed. Anything
         # that appears while the scripts run is this build's doing and is
@@ -1615,6 +1626,19 @@ class Registry:
         # which is what a test suite scanning its package is -- must survive.
         already_imported = set(sys.modules)
 
+        outer_root, cls._LOADING_ROOT = cls._LOADING_ROOT, directory
+        try:
+            cls._run_registration_scripts(directory=directory, package=package)
+        finally:
+            cls._LOADING_ROOT = outer_root
+
+        cls._LOADED_MODULES |= set(sys.modules) - already_imported
+
+    @classmethod
+    def _run_registration_scripts(
+        cls, directory: Path, package: Tuple[str, Path] | None
+    ) -> None:
+        """Execute the registration scripts found below *directory*."""
         with cls.REGISTRATION_CONTEXT:
             for python_script in directory.rglob("*.py"):
                 if cls._CONFIGURATION_FOLDER not in python_script.parts:
@@ -1681,8 +1705,6 @@ class Registry:
                         )
                     else:
                         key_method()
-
-        cls._LOADED_MODULES |= set(sys.modules) - already_imported
 
     @classmethod
     def in_registry(
@@ -1958,6 +1980,7 @@ class Registry:
                     component=config_info.component,
                     run_method=config_info.run_method,
                 )
+                cls._REGISTRY[variant_key].root = config_info.root
 
             # A combination using a dependency that failed a condition is
             # registered and rejected, as it was up to 3.1.0, but with the
@@ -2167,6 +2190,53 @@ class Registry:
         )
 
     @classmethod
+    def _component_class(cls, config_info: ConfigurationInfo) -> type:
+        """Import the component of *config_info* from the project registering it.
+
+        Raises:
+            ``ComponentModuleConflictException``: if its module is already
+                imported from another project.
+        """
+        try:
+            return import_class_from_string(cast(str, config_info.component))
+        finally:
+            # Also when the import failed: the conflict is then the cause.
+            cls._check_component_module(config_info)
+
+    @classmethod
+    def _check_component_module(cls, config_info: ConfigurationInfo) -> None:
+        """Raise if the component module of *config_info* is another project's.
+
+        Python keeps one module per name. When two projects hold a component
+        module of the same name, the second one silently received the class of
+        the first.
+        """
+        if config_info.root is None:
+            return
+
+        path = cast(str, config_info.component)
+        segments = path.split(".")
+        for split in range(1, len(segments)):
+            module_path = ".".join(segments[:split])
+            loaded = getattr(sys.modules.get(module_path), "__file__", None)
+            expected, _ = locate_module(module_path, [str(config_info.root)])
+            if loaded is None or expected is None:
+                continue
+            loaded_file = Path(loaded).resolve()
+            # Only the module of another project is a conflict. A copy elsewhere,
+            # such as the installed version of the scanned library, is a choice
+            # of the caller.
+            if loaded_file != Path(expected).resolve() and any(
+                loaded_file.is_relative_to(root.resolve()) for root in cls._SEEN_ROOTS
+            ):
+                raise ComponentModuleConflictException(
+                    component=path,
+                    module=module_path,
+                    expected=expected,
+                    loaded=loaded,
+                )
+
+    @classmethod
     def instantiate(
         cls,
         registration_key: Registration | None = None,
@@ -2224,7 +2294,7 @@ class Registry:
             raise NotBoundException(registration_key=registration_key)
 
         component_args = {**config.values, **build_args}
-        component_class = import_class_from_string(config_info.component)
+        component_class = cls._component_class(config_info)
 
         if expected_type is not None and not issubclass(component_class, expected_type):
             raise TypeError(
@@ -2365,7 +2435,10 @@ class Registry:
 
         # Store configuration in registry
         cls._REGISTRY[registration_key] = ConfigurationInfo(
-            config=config, component=component, run_method=run_method
+            config=config,
+            component=component,
+            run_method=run_method,
+            root=cls._LOADING_ROOT,
         )
         if run_method is not None:
             registration_key.special_tags.add("__runnable")

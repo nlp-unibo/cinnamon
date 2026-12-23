@@ -376,7 +376,9 @@ def import_class_from_string(path: str) -> type:
     return getattr(importlib.import_module(".".join(segments[:-1])), segments[-1])
 
 
-def locate_module(module_path: str) -> Tuple[Optional[str], Optional[str]]:
+def locate_module(
+    module_path: str, search: Optional[List[str]] = None
+) -> Tuple[Optional[str], Optional[str]]:
     """
     Find a module's source file **without importing anything**.
 
@@ -394,8 +396,9 @@ def locate_module(module_path: str) -> Tuple[Optional[str], Optional[str]]:
     import it was meant to avoid. Walking segment by segment and threading each
     package's ``submodule_search_locations`` into the next lookup keeps
     ``PathFinder`` on the filesystem, where it never executes module code.
+
+    *search* lists the directories to look in, instead of ``sys.path``.
     """
-    search: Optional[List[str]] = None
     origin: Optional[str] = None
     segments = module_path.split(".")
 

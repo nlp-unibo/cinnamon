@@ -424,3 +424,9 @@ to ``Registry.build()``:
 The ``Registry`` will scan the external project's ``configurations`` folder,
 register its keys, and make them available for dependency resolution alongside
 your own.
+
+Python keeps one module per name, so two projects that both hold, for example, a
+``components.py`` cannot both build their components in one process. Building a
+component whose module is already imported from another project raises a
+``ComponentModuleConflictException``. A module inside a package with a unique name,
+such as ``my_project.components``, avoids the conflict.

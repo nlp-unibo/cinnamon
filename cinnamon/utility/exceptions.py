@@ -41,6 +41,7 @@ __all__ = [
     "UnresolvedKeyTypeException",
     "UnserializableRuntimeException",
     "VariantKeyCollisionException",
+    "ComponentModuleConflictException",
 ]
 
 
@@ -176,6 +177,23 @@ class NotExpandedException(Exception):
         super().__init__(
             "The registration graph has yet to be expanded!"
             " Configuration retrieval is not allowed."
+        )
+
+
+class ComponentModuleConflictException(Exception):
+    """Two projects hold a component module of the same name.
+
+    Python keeps one module per name, so the component of one project would be
+    built from the class of the other.
+    """
+
+    def __init__(self, component: str, module: str, expected: str, loaded: str):
+        super().__init__(
+            f"Component '{component}' belongs to {expected}, but module "
+            f"'{module}' is already imported from {loaded}, which is part of "
+            f"another project.{os.linesep}"
+            f"Build the projects in separate processes, or give the module a "
+            f"unique name."
         )
 
 
