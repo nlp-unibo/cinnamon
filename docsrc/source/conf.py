@@ -102,11 +102,17 @@ html_title = "Cinnamon"
 html_theme = "pydata_sphinx_theme"
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
+html_favicon = "_static/favicon.svg"
 
 # The navigation bar names the five sections rather than every page, and each
 # section has a landing page of its own. A flat list of every page fills the bar
 # and leaves the left sidebar with a heading and nothing under it.
 html_theme_options = {
+    "logo": {
+        "image_light": "_static/logo.svg",
+        "image_dark": "_static/logo-dark.svg",
+        "alt_text": "cinnamon",
+    },
     "github_url": "https://github.com/nlp-unibo/cinnamon",
     "show_prev_next": True,
     "navbar_align": "left",
