@@ -347,13 +347,16 @@ def check() -> None:
     """
     Report registration problems without running anything.
 
-    Two passes, in the order the problems occur:
+    Three passes, in the order the problems occur:
 
     1. **Keys** -- run after ``Registry.load`` so that *every* broken reference
     is visible. ``dag_resolution`` stops at the first one, which is why a
     project with three typos otherwise takes three runs to fix.
-    2. **Bindings** -- only once the keys resolve, since the component analyzer
-    needs an expanded registry.
+    2. **Resolution** -- only once the keys resolve. Every registered key that
+    resolution rejects is reported with its reason. Rejected combinations of
+    variants are counted, and are not errors.
+    3. **Bindings** -- last, since the component analyzer needs an expanded
+    registry.
 
     The binding pass resolves component paths on the filesystem without
     importing them, so the command stays fast whatever the components weigh.
@@ -386,7 +389,18 @@ def check() -> None:
         )
         raise SystemExit(1)
 
-    Registry.dag_resolution()
+    registered = set(Registry._REGISTRY)
+    _, invalid = Registry.dag_resolution()
+
+    # A derived combination that breaks a constraint or a condition is what they
+    # are for, so it is only counted. A key somebody registered is meant to work.
+    rejected = sorted(invalid & registered, key=str)
+    if rejected:
+        print("\n=== Rejected Keys ===")
+        for key in rejected:
+            print(f"[error] {key}\n  {key.metadata}")
+    if len(invalid) > len(rejected):
+        print(f"\n{len(invalid) - len(rejected)} derived combination(s) rejected.")
 
     # Only meaningful once resolution has run: the variant configurations do not
     # exist before it.
@@ -400,11 +414,11 @@ def check() -> None:
     print()
     if not deep:
         print(
-            "(component paths checked without importing; --deep also checks "
-            "each __init__ signature)"
+            "(components checked without importing them; --deep also reports "
+            "required parameters without a field)"
         )
     print_analysis_summary(bindings)
 
     binding_errors = sum(1 for ok_flag, _, _ in bindings.values() if not ok_flag)
-    if binding_errors or (warnings and getattr(args, "strict", False)):
+    if rejected or binding_errors or (warnings and getattr(args, "strict", False)):
         raise SystemExit(1)

@@ -12,7 +12,7 @@ errors to fix; they are the combinations a sweep should skip, and each one
 carries the reason it was excluded.
 """
 
-from cinnamon.configuration import Configuration, Param
+from cinnamon.configuration import Configuration, Param, condition
 from cinnamon.registry import Registry
 
 
@@ -26,13 +26,10 @@ class AutoencoderConfig(Configuration):
     encoder_width: int = Param(128, variants=[64])
     decoder_width: int = Param(64, variants=[128])
 
-    def model_post_init(self, context) -> None:
-        super().model_post_init(context)
-        self.add_condition(
-            name="decoder_not_wider_than_encoder",
-            condition=lambda config: config.decoder_width <= config.encoder_width,
-            description="A decoder wider than its encoder is not a bottleneck",
-        )
+    @condition
+    def decoder_not_wider_than_encoder(self) -> bool:
+        """A decoder wider than its encoder is not a bottleneck."""
+        return self.decoder_width <= self.encoder_width
 
 
 def main() -> None:

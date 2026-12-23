@@ -12,6 +12,7 @@ import re
 import sys
 import typing
 from collections.abc import ItemsView, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from logging import getLogger
 from pathlib import Path
@@ -45,6 +46,7 @@ from cinnamon.utility.dependencies import (
 from cinnamon.utility.exceptions import (
     AlreadyExpandedException,
     AlreadyRegisteredException,
+    ComponentModuleConflictException,
     DisconnectedGraphException,
     DuplicateNamespaceException,
     InvalidDirectoryException,
@@ -261,6 +263,28 @@ class RegistrationKey(Generic[T]):
 
     def __hash__(self) -> int:
         return self._hash
+
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        """Recompute the cached hash when unpickled or copied.
+
+        String hashes differ between processes, so a pickled hash is stale in any
+        process with another seed: an equal key created there would not be found
+        in a runtime installed from another process.
+        """
+        self.__dict__.update(state)
+        self._hash = hash(str(self))
+
+    def __deepcopy__(self, memo: Dict[int, Any]) -> RegistrationKey[T]:
+        """Copy the key without the generic, much slower, ``deepcopy`` protocol.
+
+        Resolution copies every key a configuration holds. All attributes are
+        immutable except ``special_tags``.
+        """
+        copied = object.__new__(type(self))
+        copied.__dict__.update(self.__dict__)
+        copied.special_tags = set(self.special_tags)
+        memo[id(self)] = copied
+        return copied
 
     def __str__(self) -> str:
         to_return = [f"name{self.KEY_VALUE_SEPARATOR}{self.name}"]
@@ -575,11 +599,13 @@ class BufferedRegistration:
         key: RegistrationKey[Any],
         component: str | None = None,
         run_method: str | None = None,
+        build_dependencies: BuildDependencies = False,
     ):
         self.func = func
         self.key = key
         self.component = component
         self.run_method = run_method
+        self.build_dependencies = build_dependencies
 
     def config(self) -> cinnamon.configuration.Configuration:
         """Build the configuration by calling the method that was decorated.
@@ -614,14 +640,20 @@ class BufferedClassRegistration:
         key: RegistrationKey[Any],
         component: str | None = None,
         run_method: str | None = None,
+        build_dependencies: BuildDependencies = False,
     ):
         self.configuration = configuration
         self.key = key
         self.component = component
         self.run_method = run_method
+        self.build_dependencies = build_dependencies
 
     def config(self) -> cinnamon.configuration.Configuration:
         return self.configuration.default()
+
+
+#: The dependencies built for a component: none, all, or the named ones.
+BuildDependencies = Union[bool, AbstractSet[str]]
 
 
 #: What :meth:`Registry.build` resolves into a registration rather than calls.
@@ -682,6 +714,7 @@ def register_method(
     component: str | None = None,
     run_method: str | None = None,
     key: RegistrationKey[Any] | None = None,
+    build_dependencies: BuildDependencies = False,
 ) -> Callable:
     """
     Register the configuration a ``default`` classmethod builds.
@@ -700,6 +733,7 @@ def register_method(
                 key=registration_key,
                 component=component,
                 run_method=run_method,
+                build_dependencies=build_dependencies,
             )
         )
         return func
@@ -714,6 +748,7 @@ def register_class(
     component: str | None = None,
     run_method: str | None = None,
     key: RegistrationKey[Any] | None = None,
+    build_dependencies: BuildDependencies = False,
 ) -> Callable:
     """
     Register a ``Configuration`` subclass, as a decorator on the class itself.
@@ -782,6 +817,9 @@ def register_class(
             ``tags``. Pass it as a keyword, named by a module-level constant
             built with :meth:`Namespace.key`, so ``Registry.build`` can follow
             it back to its namespace statically.
+        build_dependencies: the dependencies the component receives built.
+            By default it receives their keys and builds them itself. ``True``
+            means every dependency, and a set of parameter names only those.
 
     Returns:
         The class, unchanged.
@@ -802,6 +840,7 @@ def register_class(
                 key=registration_key,
                 component=component,
                 run_method=run_method,
+                build_dependencies=build_dependencies,
             )
         )
         return configuration
@@ -929,11 +968,21 @@ class ConfigurationInfo:
         - component: the ``Component`` class type as string
         - run_method: if any, the ``Component`` method to execute when instantiating the
         ``Component`` as runnable
+        - root: the scanned directory that registered the configuration, if any
+        - build_dependencies: the dependencies the component receives built
     """
 
     config: cinnamon.configuration.Configuration
     component: str | None = None
     run_method: str | None = None
+    root: Path | None = None
+    build_dependencies: BuildDependencies = False
+
+    def builds(self, name: str) -> bool:
+        """Whether the component receives the dependency *name* built."""
+        if isinstance(self.build_dependencies, bool):
+            return self.build_dependencies
+        return name in self.build_dependencies
 
 
 @dataclass
@@ -1053,6 +1102,13 @@ class Registry:
     _MODULE_MAPPING: Dict[str, Path]
     _EXP_NAMESPACES: List[str]
 
+    #: The directory whose registration scripts are running, if any.
+    _LOADING_ROOT: Path | None = None
+    #: Every directory this process ever loaded. Not reset: a component module
+    #: outlives the build that imported it, and may shadow the same-named module
+    #: of a project built later.
+    _SEEN_ROOTS: Set[Path] = set()
+
     REGISTRATION_METHODS: Dict[str, Callable | Buffered]
     REGISTRATION_CONTEXT: RegistrationContext
 
@@ -1154,6 +1210,7 @@ class Registry:
             runtime[key] = {
                 "component": info.component,
                 "run_method": info.run_method,
+                "build_dependencies": info.build_dependencies,
                 "values": values,
                 "variants": dict(cls._VARIANT_VALUES.get(key, {})),
                 "generated_tags": cls._GENERATED_TAGS.get(key, frozenset()),
@@ -1187,6 +1244,7 @@ class Registry:
                 ),
                 component=entry["component"],
                 run_method=entry["run_method"],
+                build_dependencies=entry.get("build_dependencies", False),
             )
             for key, entry in runtime.items()
         }
@@ -1585,6 +1643,7 @@ class Registry:
                 cls.add_to_sys_path(parent.as_posix(), append=True)
 
         cls._EXP_MODULES.add(directory)
+        cls._SEEN_ROOTS.add(directory)
 
         # What ``sys.modules`` held before this project was executed. Anything
         # that appears while the scripts run is this build's doing and is
@@ -1593,6 +1652,19 @@ class Registry:
         # which is what a test suite scanning its package is -- must survive.
         already_imported = set(sys.modules)
 
+        outer_root, cls._LOADING_ROOT = cls._LOADING_ROOT, directory
+        try:
+            cls._run_registration_scripts(directory=directory, package=package)
+        finally:
+            cls._LOADING_ROOT = outer_root
+
+        cls._LOADED_MODULES |= set(sys.modules) - already_imported
+
+    @classmethod
+    def _run_registration_scripts(
+        cls, directory: Path, package: Tuple[str, Path] | None
+    ) -> None:
+        """Execute the registration scripts found below *directory*."""
         with cls.REGISTRATION_CONTEXT:
             for python_script in directory.rglob("*.py"):
                 if cls._CONFIGURATION_FOLDER not in python_script.parts:
@@ -1656,11 +1728,10 @@ class Registry:
                             registration_key=key_method.key,
                             component=key_method.component,
                             run_method=key_method.run_method,
+                            build_dependencies=key_method.build_dependencies,
                         )
                     else:
                         key_method()
-
-        cls._LOADED_MODULES |= set(sys.modules) - already_imported
 
     @classmethod
     def in_registry(
@@ -1815,6 +1886,9 @@ class Registry:
         if config.expanded:
             return cls._expansion(key)
 
+        # Every derived configuration has the same fields and component.
+        binding_problem = cls._binding_problem(config_info)
+
         # dependencies
         dependencies = config.dependencies
         for dependency_name, field in config.fields.items():
@@ -1936,6 +2010,9 @@ class Registry:
                     component=config_info.component,
                     run_method=config_info.run_method,
                 )
+                variant_config_info = cls._REGISTRY[variant_key]
+                variant_config_info.root = config_info.root
+                variant_config_info.build_dependencies = config_info.build_dependencies
 
             # A combination using a dependency that failed a condition is
             # registered and rejected, as it was up to 3.1.0, but with the
@@ -1950,7 +2027,12 @@ class Registry:
             )
             validation_result = resolved_config.validate_conditions(strict=False)
 
-            if validation_result.passed:
+            problem = binding_problem or cls._unbound_dependency(
+                config_info, variant_info["values"]
+            )
+            if problem is not None:
+                cls._reject(variant_key, problem, invalid_key_buffer)
+            elif validation_result.passed:
                 valid_key_buffer.add(variant_key)
             else:
                 cls._reject(
@@ -1966,7 +2048,12 @@ class Registry:
             )
             validation_result = resolved_config.validate_conditions(strict=False)
 
-            if validation_result.passed:
+            problem = binding_problem or cls._unbound_dependency(
+                config_info, config.values
+            )
+            if problem is not None:
+                cls._reject(key, problem, invalid_key_buffer)
+            elif validation_result.passed:
                 valid_key_buffer.add(key)
             else:
                 cls._reject(key, validation_result.stack_trace, invalid_key_buffer)
@@ -1976,6 +2063,36 @@ class Registry:
         # The same keys ``_expansion`` returns, without building a graph view:
         # this call added exactly the variant edges in ``derived``.
         return set(derived) | {key}
+
+    @classmethod
+    def _binding_problem(cls, config_info: ConfigurationInfo) -> str | None:
+        """Why the component cannot be built from the configuration, if so."""
+        # The analyzer imports this module.
+        from cinnamon.utility.static_analyzer import binding_problem  # noqa: PLC0415
+
+        if config_info.component is None:
+            return None
+        return binding_problem(
+            component_path=config_info.component,
+            config=config_info.config,
+            load=lambda: cls._component_class(config_info),
+        )
+
+    @classmethod
+    def _unbound_dependency(
+        cls, config_info: ConfigurationInfo, values: Mapping[str, Any]
+    ) -> str | None:
+        """Why a dependency to build for the component cannot be, if so."""
+        for name, value in values.items():
+            if not config_info.builds(name):
+                continue
+            for key in iter_dependency_keys(value):
+                if cls._REGISTRY[key].component is None:
+                    return (
+                        f"Dependency '{name}' is to be built for the component, "
+                        f"but {key} is not bound to a component."
+                    )
+        return None
 
     @classmethod
     def _reject(
@@ -2145,6 +2262,53 @@ class Registry:
         )
 
     @classmethod
+    def _component_class(cls, config_info: ConfigurationInfo) -> type:
+        """Import the component of *config_info* from the project registering it.
+
+        Raises:
+            ``ComponentModuleConflictException``: if its module is already
+                imported from another project.
+        """
+        try:
+            return import_class_from_string(cast(str, config_info.component))
+        finally:
+            # Also when the import failed: the conflict is then the cause.
+            cls._check_component_module(config_info)
+
+    @classmethod
+    def _check_component_module(cls, config_info: ConfigurationInfo) -> None:
+        """Raise if the component module of *config_info* is another project's.
+
+        Python keeps one module per name. When two projects hold a component
+        module of the same name, the second one silently received the class of
+        the first.
+        """
+        if config_info.root is None:
+            return
+
+        path = cast(str, config_info.component)
+        segments = path.split(".")
+        for split in range(1, len(segments)):
+            module_path = ".".join(segments[:split])
+            loaded = getattr(sys.modules.get(module_path), "__file__", None)
+            expected, _ = locate_module(module_path, [str(config_info.root)])
+            if loaded is None or expected is None:
+                continue
+            loaded_file = Path(loaded).resolve()
+            # Only the module of another project is a conflict. A copy elsewhere,
+            # such as the installed version of the scanned library, is a choice
+            # of the caller.
+            if loaded_file != Path(expected).resolve() and any(
+                loaded_file.is_relative_to(root.resolve()) for root in cls._SEEN_ROOTS
+            ):
+                raise ComponentModuleConflictException(
+                    component=path,
+                    module=module_path,
+                    expected=expected,
+                    loaded=loaded,
+                )
+
+    @classmethod
     def instantiate(
         cls,
         registration_key: Registration | None = None,
@@ -2193,6 +2357,7 @@ class Registry:
             raise NotRegisteredException(
                 registration_key=registration_key,
                 suggestions=suggest_keys(registration_key, cls._REGISTRY),
+                reason=cls._REJECTED.get(registration_key),
             )
 
         config_info: ConfigurationInfo = cls._REGISTRY[registration_key]
@@ -2201,8 +2366,7 @@ class Registry:
         if config_info.component is None:
             raise NotBoundException(registration_key=registration_key)
 
-        component_args = {**config.values, **build_args}
-        component_class = import_class_from_string(config_info.component)
+        component_class = cls._component_class(config_info)
 
         if expected_type is not None and not issubclass(component_class, expected_type):
             raise TypeError(
@@ -2210,7 +2374,15 @@ class Registry:
                 f"which is not a subclass of {expected_type.__name__}."
             )
 
-        component = component_class(**component_args)
+        # A build argument replaces its dependency, which is then not built.
+        component_args = {
+            name: cls.from_keys(value)
+            if config_info.builds(name) and any(iter_dependency_keys(value))
+            else value
+            for name, value in config.values.items()
+            if name not in build_args
+        }
+        component = component_class(**component_args, **build_args)
 
         # A built component is otherwise anonymous: it holds the values its
         # configuration carried, but nothing that says which key produced it or
@@ -2245,6 +2417,7 @@ class Registry:
         component: str | None = None,
         run_method: str | None = None,
         key: RegistrationKey[Any] | None = None,
+        build_dependencies: BuildDependencies = False,
     ):
         """
         Registers a ``Configuration`` in the registry.
@@ -2264,6 +2437,8 @@ class Registry:
                 the ``Component`` as runnable
             key: the registration key, in place of ``name``, ``namespace`` and
                 ``tags``.
+            build_dependencies: the dependencies the component receives built,
+                as in :func:`register_class`.
 
         Returns:
             The built ``RegistrationKey`` instance that can be used to retrieve
@@ -2288,6 +2463,7 @@ class Registry:
             ),
             component=component,
             run_method=run_method,
+            build_dependencies=build_dependencies,
         )
 
     @classmethod
@@ -2297,6 +2473,7 @@ class Registry:
         registration_key: RegistrationKey[Any],
         component: str | None = None,
         run_method: str | None = None,
+        build_dependencies: BuildDependencies = False,
     ) -> RegistrationKey[Any]:
         """
         Register a ``Configuration`` under a key you already hold.
@@ -2320,6 +2497,8 @@ class Registry:
             component: component module path, as a string.
             run_method: component method to run when it is instantiated as
                 runnable.
+            build_dependencies: the dependencies the component receives built,
+                as in :func:`register_class`.
 
         Returns:
             The key it registered, which is the one passed in.
@@ -2331,9 +2510,28 @@ class Registry:
 
             ``NamespaceNotFoundException``: if one of the dependencies belongs to
                 a namespace not covered.
+
+            ``ValueError``: if ``build_dependencies`` names a parameter that is
+                not a dependency.
         """
         if cls.expanded:
             raise AlreadyExpandedException()
+
+        if not isinstance(build_dependencies, bool):
+            if isinstance(build_dependencies, str):
+                raise TypeError(
+                    f"build_dependencies is a set of names, such as "
+                    f"{{'{build_dependencies}'}}, and not a string."
+                )
+            build_dependencies = frozenset(build_dependencies)
+            unknown = build_dependencies - config.dependencies.keys()
+            if unknown:
+                raise ValueError(
+                    f"build_dependencies of {registration_key} names "
+                    f"{sorted(unknown)}, which are not dependencies of "
+                    f"'{type(config).__name__}'. Its dependencies are "
+                    f"{sorted(config.dependencies)}."
+                )
 
         namespace = registration_key.namespace
 
@@ -2343,7 +2541,11 @@ class Registry:
 
         # Store configuration in registry
         cls._REGISTRY[registration_key] = ConfigurationInfo(
-            config=config, component=component, run_method=run_method
+            config=config,
+            component=component,
+            run_method=run_method,
+            root=cls._LOADING_ROOT,
+            build_dependencies=build_dependencies,
         )
         if run_method is not None:
             registration_key.special_tags.add("__runnable")
@@ -2470,6 +2672,7 @@ class Registry:
             raise NotRegisteredException(
                 registration_key=parsed_key,
                 suggestions=suggest_keys(parsed_key, cls._REGISTRY),
+                reason=cls._REJECTED.get(parsed_key),
             )
 
         return cls._REGISTRY[parsed_key]

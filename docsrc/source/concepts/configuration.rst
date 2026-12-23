@@ -112,6 +112,22 @@ For **discrete allowed values**, use ``Literal``:
     MyConfig(mode='train')  # ✓
     MyConfig(mode='other')  # ✗ ValidationError
 
+A subclass that overrides only the **default** of a field keeps the constraints and the
+description of its parent. A constraint of its own, or another type, replaces all the
+inherited constraints, and a constraint set to ``None`` removes them. Tags and variants
+are not inherited:
+
+.. code-block:: python
+
+    class SmallConfig(MyConfig):
+        x: int = Param(2)             # still 1 <= x <= 10
+
+    class WideConfig(MyConfig):
+        x: int = Param(2, ge=0)       # x >= 0, without an upper limit
+
+    class FreeConfig(MyConfig):
+        x: int = Param(-1, ge=None)   # any integer
+
 The same checks apply to **unknown names** and to **assignment**. A misspelled
 parameter is an error rather than a silent fall-back to the default, and a value
 set after construction is validated like one passed to the constructor:
@@ -241,6 +257,31 @@ then discard it as invalid rather than crashing on it.
 
 .. code-block:: python
 
+    from cinnamon.configuration import Configuration, Param, condition
+
+    class ModelConfig(Configuration):
+        hidden_size: int = Param(64, ge=1, variants=[100])
+        num_heads: int = Param(4, ge=1, variants=[8])
+
+        @condition
+        def heads_divide_hidden_size(self) -> bool:
+            """Every head gets the same share of the hidden size."""
+            return self.hidden_size % self.num_heads == 0
+
+The name of the method is the name of the condition, and its docstring is the
+description. ``Registry.build`` evaluates the condition on the default values and on
+every combination of variants, and rejects here the combination of 100 and 8. A
+dependency is a ``Configuration`` at that point, so a condition can read its
+parameters, as in ``self.model.hidden_size``.
+
+Every instance holds the conditions of its class and of its parents. A subclass
+replaces one by defining a method of the same name, which remains a condition even
+without the decorator.
+
+``add_condition`` adds a condition to one instance instead:
+
+.. code-block:: python
+
     class MyConfig(Configuration):
         x: int = Param(10)
         y: int = Param(5)
@@ -267,8 +308,7 @@ Conditions accept an optional ``tags`` set for grouping:
     )
 
 .. note::
-    Conditions registered via ``add_condition`` are evaluated lazily — they are
-    not checked at instantiation time. Use ``@model_validator`` for constraints
+    All conditions are evaluated lazily — they are not checked at instantiation time. Use ``@model_validator`` for constraints
     that should be enforced at construction.
 
 
@@ -276,7 +316,7 @@ Conditions accept an optional ``tags`` set for grouping:
 Validating conditions
 ---------------------------------------------
 
-Conditions registered via ``add_condition`` are evaluated explicitly by calling
+Outside resolution, conditions are evaluated explicitly by calling
 ``validate_conditions``:
 
 .. code-block:: python

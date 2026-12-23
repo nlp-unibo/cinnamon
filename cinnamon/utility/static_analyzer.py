@@ -20,10 +20,11 @@ import inspect
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Set, Tuple, Union
+from typing import Callable, Dict, Iterator, List, Optional, Set, Tuple, Union
 
 from cinnamon.configuration import Configuration
 from cinnamon.registry import Registry
+from cinnamon.utility.exceptions import ComponentModuleConflictException
 from cinnamon.utility.registration import import_class_from_string, locate_module
 from cinnamon.utility.suggestions import closest_string
 
@@ -56,6 +57,11 @@ def _get_component_signature(component_path: str) -> _ComponentSignature:
             f"Component '{component_path}' cannot be imported: {exc}"
         ) from exc
 
+    return _signature_of(component_cls, component_path)
+
+
+def _signature_of(component_cls: type, component_path: str) -> _ComponentSignature:
+    """Inspect the ``__init__`` of an imported component."""
     try:
         # component_cls is a class object; mypy reads the attribute access as
         # an instance lookup and warns about subclass variance.
@@ -173,8 +179,6 @@ def _check_component_path(component_path: str) -> Tuple[List[str], List[str]]:
     class_name = segments[-1]
     if names is not None and class_name not in names:
         module_path = ".".join(segments[:-1])
-        suggestion = closest_string(class_name, names)
-        hint = f" Did you mean '{module_path}.{suggestion}'?" if suggestion else ""
         # A warning, not an error: another module can still inject the name at
         # run time (lightning's _graveyard does exactly that), and only an import
         # can tell. `cmn-check --strict` turns it into a failure.
@@ -182,9 +186,9 @@ def _check_component_path(component_path: str) -> Tuple[List[str], List[str]]:
             [],
             [
                 f"Component '{component_path}': module '{module_path}' does not "
-                f"bind '{class_name}' in its source.{hint} A name injected by "
-                f"another module at run time looks the same -- run with deep "
-                f"analysis to be sure."
+                f"bind '{class_name}' in its source.{_class_hint(component_path)} "
+                f"A name injected by another module at run time looks the same "
+                f"-- run with deep analysis to be sure."
             ],
         )
 
@@ -208,6 +212,22 @@ def _statements(body: List[ast.stmt]) -> Iterator[ast.stmt]:
             yield from _statements(case.body)
 
 
+@lru_cache(maxsize=64)
+def _parse(origin: str, modified: int) -> Optional[ast.Module]:
+    """Parse a source file, once per version of it. ``None`` if it cannot be."""
+    try:
+        return ast.parse(Path(origin).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+
+
+def _source_tree(origin: str) -> Optional[ast.Module]:
+    """The syntax tree of a module, or ``None`` without readable Python source."""
+    if not (origin.endswith(".py") and Path(origin).is_file()):
+        return None
+    return _parse(origin, Path(origin).stat().st_mtime_ns)
+
+
 def _top_level_names(origin: str) -> Optional[Set[str]]:
     """
     Names a module binds at its top level, read from source without running it.
@@ -216,11 +236,8 @@ def _top_level_names(origin: str) -> Optional[Set[str]]:
     safe -- it only hides an error -- so compound statements contribute every
     name they store anywhere inside them.
     """
-    if not origin.endswith(".py"):
-        return None
-    try:
-        tree = ast.parse(Path(origin).read_text(encoding="utf-8"))
-    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+    tree = _source_tree(origin)
+    if tree is None:
         return None
 
     names: Set[str] = set()
@@ -259,6 +276,131 @@ def _top_level_names(origin: str) -> Optional[Set[str]]:
     return names
 
 
+def _unaccepted_fields(
+    sig: _ComponentSignature, component_path: str, config: Configuration
+) -> Optional[str]:
+    """Describe the fields of *config* that the component does not take, if any."""
+    # ``**kwargs`` and not ``*args``. A component is built with
+    # ``component_class(**component_args)``, so a variadic *positional*
+    # parameter can never receive a configuration field: accepting extra
+    # fields on the strength of ``*args`` passed the check here and raised
+    # ``TypeError: __init__() got an unexpected keyword argument`` at run time,
+    # which is the one thing this analyzer exists to find first.
+    if sig.accepts_var_kwargs:
+        return None
+    # Positional-only names are subtracted rather than reported here: the
+    # component does declare them, so "does not accept in __init__" names
+    # the wrong defect. ``_check_signature`` has a message for them.
+    extra = set(config.fields) - sig.params - sig.positional_only
+    if not extra:
+        return None
+    hints = [
+        f" Did you mean '{suggestion}' instead of '{name}'?"
+        for name in sorted(extra)
+        if (suggestion := closest_string(name, sig.params - set(config.fields)))
+    ]
+    return (
+        f"Configuration '{config.__class__.__name__}' defines fields "
+        f"{sorted(extra)} that component '{component_path}' does not "
+        f"accept in __init__.{''.join(hints)}"
+    )
+
+
+def _source_accepts(component_path: str, fields: Set[str]) -> bool:
+    """
+    Whether the source of a component seems to take *fields*, without importing it.
+
+    Follows the first base class while it is defined in the same module. A class
+    whose ``__init__`` is not found this way is not judged, so it counts as
+    accepting.
+    """
+    module_path, _, class_name = component_path.rpartition(".")
+    origin, _ = locate_module(module_path)
+    tree = _source_tree(origin) if origin else None
+    if tree is None:
+        return True
+
+    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+    # Popped, so that a class deriving from an imported one of the same name
+    # does not lead back to itself.
+    node = classes.pop(class_name, None)
+    while node is not None:
+        for statement in node.body:
+            if isinstance(statement, ast.FunctionDef) and statement.name == "__init__":
+                arguments = statement.args
+                return arguments.kwarg is not None or fields <= {
+                    argument.arg for argument in arguments.args + arguments.kwonlyargs
+                }
+        base = node.bases[0] if node.bases else None
+        node = classes.pop(base.id, None) if isinstance(base, ast.Name) else None
+    return True
+
+
+def binding_problem(
+    component_path: str, config: Configuration, load: Callable[[], type]
+) -> Optional[str]:
+    """
+    Why a component can never be built from *config*, or ``None``.
+
+    The source is read first. The component is imported, by *load*, only when its
+    source suggests a problem, and the import has the last word: a name injected
+    at run time or a decorated ``__init__`` is not a problem. A correct project
+    therefore imports no component here.
+
+    Two cases are left to ``cmn-check``. A required parameter without a field may
+    be supplied by a parent when it builds the component. A missing top-level
+    package may be one that is not installed here, and resolving a project does
+    not need the packages of its components.
+    """
+    path_errors, path_warnings = _check_component_path(component_path)
+    if path_errors:
+        return path_errors[0] if "." not in component_path else None
+    path_suspect = bool(path_warnings)
+    if not path_suspect and _source_accepts(component_path, set(config.fields)):
+        return None
+
+    try:
+        component_cls = load()
+    except ComponentModuleConflictException as error:
+        return str(error)
+    except Exception as error:
+        # A module that fails for a reason of its own, such as a missing
+        # dependency, says nothing about the binding.
+        if not path_suspect or not (
+            isinstance(error, AttributeError)
+            or (
+                isinstance(error, ModuleNotFoundError)
+                and component_path.startswith(f"{error.name}.")
+            )
+        ):
+            return None
+        return (
+            f"Component '{component_path}' cannot be imported: {error}."
+            f"{_class_hint(component_path)}"
+        )
+
+    # A metaclass that builds instances its own way may take other arguments.
+    if (
+        not isinstance(component_cls, type)
+        or type(component_cls).__call__ is not type.__call__
+    ):
+        return None
+    try:
+        signature = _signature_of(component_cls, component_path)
+    except RuntimeError:
+        return None
+    return _unaccepted_fields(signature, component_path, config)
+
+
+def _class_hint(component_path: str) -> str:
+    """Suggest a class with a similar name in the module of a component path."""
+    module_path, _, class_name = component_path.rpartition(".")
+    origin, _ = locate_module(module_path)
+    names = _top_level_names(origin) if origin else None
+    suggestion = closest_string(class_name, names) if names else None
+    return f" Did you mean '{module_path}.{suggestion}'?" if suggestion else ""
+
+
 def _check_signature(component_path: str, config: Configuration) -> List[str]:
     """Return a list of problems, empty if the signature is compatible."""
     try:
@@ -277,23 +419,9 @@ def _check_signature(component_path: str, config: Configuration) -> List[str]:
             f"'{config.__class__.__name__}'."
         )
 
-    # ``**kwargs`` and not ``*args``. A component is built with
-    # ``component_class(**component_args)``, so a variadic *positional*
-    # parameter can never receive a configuration field: accepting extra
-    # fields on the strength of ``*args`` passed the check here and raised
-    # ``TypeError: __init__() got an unexpected keyword argument`` at run time,
-    # which is the one thing this analyzer exists to find first.
-    if not sig.accepts_var_kwargs:
-        # Positional-only names are subtracted rather than reported here: the
-        # component does declare them, so "does not accept in __init__" names
-        # the wrong defect. They get their own message below.
-        extra = config_fields - sig.params - sig.positional_only
-        if extra:
-            problems.append(
-                f"Configuration '{config.__class__.__name__}' defines fields "
-                f"{sorted(extra)} that component '{component_path}' does not "
-                f"accept in __init__."
-            )
+    unaccepted = _unaccepted_fields(sig, component_path, config)
+    if unaccepted is not None:
+        problems.append(unaccepted)
 
     unreachable = config_fields & sig.positional_only
     if unreachable:

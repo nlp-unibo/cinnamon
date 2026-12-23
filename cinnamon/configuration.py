@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import itertools
 import logging
 import re
@@ -50,7 +51,7 @@ C = TypeVar("C", bound="Configuration")
 Constructor = Callable[[Any], C]
 Condition = Callable[["Configuration"], bool]
 
-__all__ = ["Configuration", "C", "Param"]
+__all__ = ["Configuration", "C", "Param", "condition"]
 
 logger = logging.getLogger(__name__)
 
@@ -61,11 +62,60 @@ class ConditionInfo:
     tags: Tags
     description: str | None = None
 
+    # Here and in ``ParamMeta``, a direct copy avoids the generic ``deepcopy``
+    # protocol, which dominated the time of resolution.
+    def __deepcopy__(self, memo: dict[int, Any]) -> ConditionInfo:
+        return ConditionInfo(
+            condition=copy.deepcopy(self.condition, memo),
+            tags=None if self.tags is None else set(self.tags),
+            description=self.description,
+        )
+
+
+F = TypeVar("F", bound=Callable[[Any], bool])
+
+
+def condition(func: F) -> F:
+    """
+    Declare a method of a ``Configuration`` as one of its conditions.
+
+    .. code-block:: python
+
+       class ModelConfig(Configuration):
+           hidden_size: int = Param(64, ge=1)
+           num_heads: int = Param(4, ge=1)
+
+           @condition
+           def heads_divide_hidden_size(self) -> bool:
+               \"\"\"Every head gets the same share of the hidden size.\"\"\"
+               return self.hidden_size % self.num_heads == 0
+
+    The method name is the name of the condition, and the docstring its
+    description. Every instance of the class and of its subclasses holds the
+    condition, which is evaluated when :meth:`Configuration.add_condition` ones
+    are. A subclass replaces it by defining a method of the same name, decorated
+    or not.
+    """
+    func._cinnamon_condition = True  # type: ignore[attr-defined]
+    return func
+
 
 class ParamMeta:
-    def __init__(self, tags: set[str], variants: list[Any]):
+    def __init__(
+        self, tags: set[str], variants: list[Any], own_constraints: bool = False
+    ):
         self.tags = tags
         self.variants = variants
+        #: Whether ``Param`` named a constraint, even as ``None``. Such a field
+        #: inherits none from the field it overrides.
+        self.own_constraints = own_constraints
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> ParamMeta:
+        return ParamMeta(
+            tags=set(self.tags),
+            variants=copy.deepcopy(self.variants, memo),
+            own_constraints=self.own_constraints,
+        )
 
     def __call__(self, schema: dict) -> None:
         pass
@@ -85,6 +135,7 @@ def Param(
         json_schema_extra=ParamMeta(
             tags=tags or set(),
             variants=variants or [],
+            own_constraints=not kwargs.keys().isdisjoint(FieldInfo.metadata_lookup),
         ),
         **kwargs,
     )
@@ -253,6 +304,9 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
 
     meta: ClassVar[MetaDescriptor] = MetaDescriptor()
 
+    #: The methods decorated with ``condition``, by name.
+    _declared_conditions: ClassVar[dict[str, ConditionInfo]] = {}
+
     model_config = ConfigDict(
         validate_default=True, validate_assignment=True, extra="forbid"
     )
@@ -279,6 +333,7 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
 
         # Safely assign to our private attribute using object.__setattr__
         object.__setattr__(self, "_instance_meta", instance_map)
+        self._conditions.update(self._declared_conditions)
 
     @classmethod
     def retrieve(
@@ -324,23 +379,58 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
         super().__pydantic_init_subclass__(**kwargs)
 
+        # The names come from every base and the functions from this class, so an
+        # override that is not decorated still replaces the condition rather than
+        # silently removing it. Base classes come first.
+        names = dict.fromkeys(
+            name
+            for base in reversed(cls.__mro__)
+            for name, value in vars(base).items()
+            # Pydantic's placeholders in an incomplete class rebuild it when read.
+            if inspect.isfunction(value)
+            and getattr(value, "_cinnamon_condition", False)
+        )
+        cls._declared_conditions = {
+            name: ConditionInfo(
+                condition=getattr(cls, name),
+                description=inspect.getdoc(getattr(cls, name)),
+                tags=None,
+            )
+            for name in names
+        }
+
         inherited = False
         for field_name, field_info in cls.model_fields.items():
             if field_info.json_schema_extra is None:
                 field_info.json_schema_extra = ParamMeta(tags=set(), variants=[])
             # An override that only changes the default keeps the description
-            # of the nearest base declaring the field.
-            if field_info.description is None:
-                field_info.description = next(
-                    (
-                        base.model_fields[field_name].description
-                        for base in cls.__mro__[1:]
-                        if issubclass(base, BaseModel)
-                        and field_name in base.model_fields
-                    ),
-                    None,
-                )
-                inherited |= field_info.description is not None
+            # and the constraints of the nearest base declaring the field.
+            base_field = next(
+                (
+                    base.model_fields[field_name]
+                    for base in cls.__mro__[1:]
+                    if issubclass(base, BaseModel) and field_name in base.model_fields
+                ),
+                None,
+            )
+            if base_field is None:
+                continue
+            if field_info.description is None and base_field.description is not None:
+                field_info.description = base_field.description
+                inherited = True
+            # A constraint of its own, or another type, redefines the range.
+            # ``ge=None`` counts as one, and leaves the field unconstrained.
+            own_constraints = getattr(
+                field_info.json_schema_extra, "own_constraints", False
+            )
+            if (
+                not own_constraints
+                and not field_info.metadata
+                and base_field.metadata
+                and field_info.annotation == base_field.annotation
+            ):
+                field_info.metadata = list(base_field.metadata)
+                inherited = True
         if inherited:
             # The schema was generated before this hook ran.
             cls.model_rebuild(force=True, raise_errors=False)

@@ -68,8 +68,8 @@ Receiving dependencies
 =============================================
 
 A dependency field holds a :class:`~cinnamon.registry.RegistrationKey`, and **that
-key is what the component receives** — not a resolved configuration, and not a
-built object:
+key is what the component receives** by default — not a resolved configuration, and
+not a built object:
 
 .. code-block:: python
 
@@ -106,6 +106,57 @@ while keeping the shape:
         def __init__(self, losses, metrics):
             self.losses = Registry.from_keys(losses)     # list  -> list, in order
             self.metrics = Registry.from_keys(metrics)   # dict  -> dict, same labels
+
+---------------------------------------------
+Receiving built dependencies
+---------------------------------------------
+
+A component that always builds its dependencies, without further arguments, can
+receive them built. Its registration asks for it with ``build_dependencies``, and
+the component then needs no import of cinnamon:
+
+.. code-block:: python
+
+    @register_class(
+        key=PIPELINE, component='mypackage.Pipeline', build_dependencies=True
+    )
+    class PipelineConfig(Configuration):
+        processor: RegistrationKey = Param(PROCESSOR)
+
+    class Pipeline:
+
+        def __init__(self, processor: Processor):
+            self.processor = processor
+
+``True`` builds every dependency, and a set of names only those, so the others
+still arrive as keys:
+
+.. code-block:: python
+
+    @register_class(
+        key=MODEL, component='mypackage.Model', build_dependencies={'backbone'}
+    )
+    class ModelConfig(Configuration):
+        backbone: RegistrationKey = Param(BACKBONE)
+        selector: RegistrationKey = Param(SELECTOR)
+
+    class Model:
+
+        def __init__(self, backbone, selector):
+            self.backbone = backbone
+            # Its input size is known only now.
+            self.selector = Registry.from_key(
+                selector, input_size=backbone.output_size
+            )
+
+- The default is ``False``: the component receives keys.
+- Each dependency follows its own registration, which decides how its own
+  dependencies arrive.
+- Dependencies are built before the component, and one key named twice is built
+  twice, as with ``Registry.from_key``.
+- A build argument, as in ``Registry.from_key(PIPELINE, processor=mine)``,
+  replaces the dependency, which is then not built.
+- Resolution rejects a key when a dependency to build is not bound to a component.
 
 .. note::
     See :doc:`dependencies` for how dependencies are declared, resolved and varied.

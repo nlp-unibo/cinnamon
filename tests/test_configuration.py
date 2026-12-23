@@ -3,7 +3,7 @@ from typing import Callable, Optional
 import pydantic
 import pytest
 
-from cinnamon.configuration import Configuration, Param, ParamMeta
+from cinnamon.configuration import Configuration, Param, ParamMeta, condition
 from cinnamon.registry import RegistrationKey, Registry
 from cinnamon.utility.dependencies import DependencyShape
 from cinnamon.utility.exceptions import ValidationFailureException
@@ -527,3 +527,147 @@ def test_override_inherits_description():
         == "Width of each layer."
     )
     assert TinyConfig().hidden_size == 4
+
+
+def test_override_inherits_constraints():
+    """A subclass that only changes a default keeps the parent's constraints."""
+
+    class ModelConfig(Configuration):
+        hidden_size: int = Param(64, ge=1)
+        dropout: float = Param(0.1, ge=0, lt=1)
+        name: str = Param("base", min_length=2)
+
+    class SmallConfig(ModelConfig):
+        hidden_size: int = Param(16)
+        dropout: float = 0.2
+        name: str = Param("s", min_length=1)
+
+    class TinyConfig(SmallConfig):
+        hidden_size: int = Param(4)
+
+    assert TinyConfig().values == {"hidden_size": 4, "dropout": 0.2, "name": "s"}
+    for invalid in ({"hidden_size": 0}, {"dropout": 1.0}, {"name": ""}):
+        with pytest.raises(pydantic.ValidationError):
+            TinyConfig(**invalid)
+    schema = TinyConfig.model_json_schema()["properties"]
+    assert schema["hidden_size"]["minimum"] == 1
+
+    class InvalidConfig(ModelConfig):
+        hidden_size: int = Param(0)
+
+    with pytest.raises(pydantic.ValidationError):
+        InvalidConfig()
+
+
+def test_override_drops_constraints_explicitly():
+    """Naming a constraint as ``None`` leaves the field unconstrained."""
+
+    class LossConfig(Configuration):
+        coefficient: float = Param(1.0, ge=0, description="Weight.")
+
+    class MaximizedConfig(LossConfig):
+        coefficient: float = Param(-1.0, ge=None)
+
+    class StrongerConfig(MaximizedConfig):
+        coefficient: float = Param(-2.0)
+
+    assert MaximizedConfig().coefficient == -1.0
+    assert StrongerConfig().coefficient == -2.0
+    assert MaximizedConfig.model_fields["coefficient"].description == "Weight."
+
+
+def test_override_with_another_type_drops_constraints():
+    """A new annotation redefines the field, so no constraint carries over."""
+
+    class ModelConfig(Configuration):
+        size: int = Param(64, ge=1)
+
+    class NamedConfig(ModelConfig):
+        size: str = Param("large")
+
+    assert NamedConfig().size == "large"
+    assert NamedConfig.model_fields["size"].metadata == []
+
+
+class HeadsConfig(Configuration):
+    hidden_size: int = Param(64, variants=[100])
+    num_heads: int = Param(4, variants=[8])
+
+    @condition
+    def heads_divide_hidden_size(self) -> bool:
+        """Every head gets the same share."""
+        return self.hidden_size % self.num_heads == 0
+
+
+def test_a_decorated_condition_holds_for_every_instance():
+    """However the instance is created, unlike a condition added in ``default``."""
+    assert HeadsConfig().validate_conditions().passed
+    assert HeadsConfig._declared_conditions["heads_divide_hidden_size"].description == (
+        "Every head gets the same share."
+    )
+    invalid = HeadsConfig(num_heads=5)
+    for config in (
+        invalid,
+        invalid.model_copy(deep=True),
+        HeadsConfig().model_copy(update={"num_heads": 5}),
+    ):
+        result = config.validate_conditions(strict=False)
+        assert not result.passed
+        assert result.error_message == "Condition heads_divide_hidden_size failed!"
+
+
+def test_a_decorated_condition_is_inherited_and_replaced_by_name():
+    class SmallConfig(HeadsConfig):
+        hidden_size: int = Param(16)
+
+        @condition
+        def is_small(self) -> bool:
+            return self.hidden_size < 32
+
+    class AnyHeadsConfig(SmallConfig):
+        def heads_divide_hidden_size(self) -> bool:
+            return self.num_heads != 7
+
+    assert list(SmallConfig._declared_conditions) == [
+        "heads_divide_hidden_size",
+        "is_small",
+    ]
+    assert not SmallConfig(num_heads=5).validate_conditions(strict=False).passed
+    assert not SmallConfig(hidden_size=64).validate_conditions(strict=False).passed
+    # Replaced without the decorator, and still evaluated.
+    assert AnyHeadsConfig(num_heads=5).validate_conditions(strict=False).passed
+    assert not AnyHeadsConfig(num_heads=7).validate_conditions(strict=False).passed
+    # The parent is untouched.
+    assert not HeadsConfig(num_heads=5).validate_conditions(strict=False).passed
+
+
+def test_an_added_condition_stays_on_its_instance():
+    config = HeadsConfig()
+    config.add_condition(lambda c: False, name="never")
+
+    assert not config.validate_conditions(strict=False).passed
+    assert HeadsConfig().validate_conditions().passed
+    assert list(HeadsConfig._declared_conditions) == ["heads_divide_hidden_size"]
+
+
+def test_a_decorated_condition_reads_dependencies_during_resolution(reset_registry):
+    """It rejects the failing combinations, and sees dependencies resolved."""
+
+    class TaskConfig(Configuration):
+        model: RegistrationKey = Param(RegistrationKey(name="model", namespace="cond"))
+
+        @condition
+        def model_is_not_small(self) -> bool:
+            return self.model.hidden_size > 64
+
+    Registry.register_configuration(HeadsConfig(), name="model", namespace="cond")
+    Registry.register_configuration(TaskConfig(), name="task", namespace="cond")
+    valid, invalid = Registry.dag_resolution()
+
+    assert {(key.name, *sorted(key.tags)) for key in valid} == {
+        ("model",),
+        ("model", "num_heads=8"),
+        ("model", "hidden_size=100"),
+        ("task", "model.hidden_size=100"),
+    }
+    assert len(invalid) == 4
