@@ -3,525 +3,253 @@
 Configuration
 *********************************************
 
-A ``Configuration`` is a `Pydantic <https://docs.pydantic.dev/latest/>`_ ``BaseModel`` subclass
-that stores all the parameters of a component.
-Each field is defined as a typed class annotation, optionally wrapped with ``Param`` to attach
-cinnamon-specific metadata such as descriptions, tags, and variants.
+A configuration is a Python class that declares the parameters of a component. It extends
+the ``BaseModel`` class of `Pydantic <https://docs.pydantic.dev/latest/>`_, which validates
+the values:
+
+.. code-block:: python
+
+    from cinnamon import Configuration, Param, condition
+
+    class ModelConfig(Configuration):
+        hidden_size: int = Param(64, ge=1, description='Hidden layer width')
+        num_heads: int = Param(8, ge=1, variants=[6], description='Attention heads')
+        dropout: float = Param(0.1, ge=0, lt=1, variants=[0.3], description='Dropout')
+
+        @condition
+        def heads_divide_hidden(self) -> bool:
+            return self.hidden_size % self.num_heads == 0
+
+A configuration holds parameters and :doc:`registration keys <registration>`. It never holds
+a model, a connection, or another live object. Cinnamon rejects a parameter whose type
+Pydantic cannot validate with ``UnsupportedFieldTypeException``.
 
 =============================================
-Param
+Parameters
 =============================================
 
-``Param`` is a wrapper around Pydantic's ``Field`` that accepts all standard ``Field`` arguments
-and additionally supports three cinnamon-specific keyword arguments:
+``Param`` accepts every argument of the ``Field`` function of Pydantic, and three arguments
+that cinnamon uses:
 
-- ``tags``: a ``set`` of arbitrary string keywords for grouping and searching parameters.
-- ``variants``: a ``list`` of alternative values for automated configuration search.
-- ``description``: a human-readable description of the parameter.
+.. list-table::
+    :header-rows: 1
+    :widths: 25 75
 
-.. code-block:: python
+    * - Argument
+      - Meaning
+    * - ``description``
+      - Text that describes the parameter
+    * - ``variants``
+      - List of alternative values
+    * - ``tags``
+      - Set of strings that group parameters
 
-    from cinnamon.configuration import Configuration, Param
-
-    class MyConfig(Configuration):
-        x: int = Param(5, description='An example integer parameter', tags={'number'})
-
-The first positional argument is the default value.
-Passing ``...`` (Ellipsis) marks the field as required — no default will be used and
-Pydantic will raise a ``ValidationError`` if the field is omitted at instantiation.
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(...)     # required: must be provided at instantiation
-        y: int = Param(5)       # optional: defaults to 5
-
-Plain Python defaults are also accepted without ``Param``.
-In that case, cinnamon automatically injects empty ``tags`` and ``variants`` metadata:
+The first argument of ``Param`` is the default value. ``Param(...)`` marks a parameter as
+required, and a plain default such as ``x: int = 5`` is equivalent to ``Param(5)``.
 
 .. code-block:: python
 
-    class MyConfig(Configuration):
-        x: int = 5              # equivalent to Param(5, tags=set(), variants=[])
-
+    class LoaderConfig(Configuration):
+        folder: str = Param(...)      # required
+        batch_size: int = Param(16)   # defaults to 16
+        shuffle: bool = True          # same as Param(True)
 
 ---------------------------------------------
-Accessing parameter metadata
+Constraints
 ---------------------------------------------
 
-Each ``Configuration`` exposes a ``meta`` descriptor that provides access to field metadata
-(``tags`` and ``variants``) at both class level and instance level.
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(5, tags={'number'}, variants=[10, 20])
-
-    # Class-level access (reads from model_fields)
-    MyConfig.meta.x.tags        # >>> {'number'}
-    MyConfig.meta.x.variants    # >>> [10, 20]
-
-    # Instance-level access (reads from a per-instance copy of metadata)
-    config = MyConfig()
-    config.meta.x.tags          # >>> {'number'}
-    config.meta.x.variants      # >>> [10, 20]
-
-    # Bracket access is also supported
-    config.meta['x'].tags       # >>> {'number'}
-
-Instance-level metadata is independent across instances — modifying one instance's
-metadata does not affect other instances or the class definition.
-
-.. code-block:: python
-
-    config_a = MyConfig()
-    config_b = MyConfig()
-
-    config_a.meta.x.variants.append(30)
-
-    config_a.meta.x.variants    # >>> [10, 20, 30]
-    config_b.meta.x.variants    # >>> [10, 20]  (unchanged)
-
-
----------------------------------------------
-Type constraints
----------------------------------------------
-
-Since ``Param`` forwards all keyword arguments to Pydantic's ``Field``, standard Pydantic
-field constraints apply directly.
-
-For **numeric ranges**, use ``ge`` (≥), ``le`` (≤), ``gt`` (>), ``lt`` (<):
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(5, ge=1, le=10)     # 1 <= x <= 10
-
-    MyConfig(x=5)   # ✓
-    MyConfig(x=0)   # ✗ ValidationError
-
-For **discrete allowed values**, use ``Literal``:
+Numeric ranges use ``ge``, ``gt``, ``le``, and ``lt``, and a set of allowed values uses
+``Literal``:
 
 .. code-block:: python
 
     from typing import Literal
 
-    class MyConfig(Configuration):
-        mode: Literal['train', 'eval', 'test'] = Param('train')
+    class TrainerConfig(Configuration):
+        epochs: int = Param(2, ge=1, le=100)
+        mode: Literal['train', 'eval'] = Param('train')
 
-    MyConfig(mode='train')  # ✓
-    MyConfig(mode='other')  # ✗ ValidationError
+    TrainerConfig(epochs=0)      # ValidationError: below the range
+    TrainerConfig(mode='test')   # ValidationError: not an allowed value
+    TrainerConfig(epcohs=5)      # ValidationError: unknown parameter
 
-A subclass that overrides only the **default** of a field keeps the constraints and the
-description of its parent. A constraint of its own, or another type, replaces all the
-inherited constraints, and a constraint set to ``None`` removes them. Tags and variants
-are not inherited:
-
-.. code-block:: python
-
-    class SmallConfig(MyConfig):
-        x: int = Param(2)             # still 1 <= x <= 10
-
-    class WideConfig(MyConfig):
-        x: int = Param(2, ge=0)       # x >= 0, without an upper limit
-
-    class FreeConfig(MyConfig):
-        x: int = Param(-1, ge=None)   # any integer
-
-The same checks apply to **unknown names** and to **assignment**. A misspelled
-parameter is an error rather than a silent fall-back to the default, and a value
-set after construction is validated like one passed to the constructor:
+The same checks apply to default values, to values assigned later, and to values updated
+with ``model_copy``:
 
 .. code-block:: python
 
-    class MyConfig(Configuration):
-        x: int = Param(5, ge=1, le=10)
-
-    MyConfig(y=5)        # ✗ ValidationError: extra inputs are not permitted
-    config = MyConfig()
-    config.x = 0         # ✗ ValidationError
-
-For **cross-field constraints**, use ``@model_validator``:
-
-.. code-block:: python
-
-    from pydantic import model_validator
-
-    class MyConfig(Configuration):
-        x: int = Param(10)
-        y: int = Param(5)
-
-        @model_validator(mode='after')
-        def check_x_greater_than_y(self) -> 'MyConfig':
-            if self.x <= self.y:
-                raise ValueError(
-                    f'x must be greater than y, got x={self.x}, y={self.y}'
-                )
-            return self
-
-    MyConfig(x=10, y=5)     # ✓
-    MyConfig(x=3, y=5)      # ✗ ValidationError
-
-
-=============================================
-Configuration
-=============================================
-
-A ``Configuration`` is defined by subclassing ``Configuration`` and declaring fields
-as typed class annotations:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(50, description='An example parameter')
-
-    config = MyConfig()
-    print(config.x)     # >>> 50
-
-Field values are accessed as regular Python attributes.
-Since ``Configuration`` validates defaults at instantiation (``validate_default=True``),
-a misconfigured default is caught immediately:
-
-.. code-block:: python
-
-    class InvalidConfig(Configuration):
-        x: int = Param(5, ge=1, le=3)
-
-    InvalidConfig()     # ✗ ValidationError: x=5 violates le=3
-
-To create a modified copy of an existing instance, use ``model_copy``:
-
-.. code-block:: python
-
-    config = MyConfig()
-    updated = config.model_copy(update={'x': 10})
-
-    print(updated.x)    # >>> 10
-    print(config.x)     # >>> 50  (original unchanged)
-
-``model_copy`` re-validates the updated fields, so constraints are enforced:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(5, ge=1, le=10)
-
-    config = MyConfig()
-    config.model_copy(update={'x': 99})     # ✗ ValidationError
-
+    config = TrainerConfig()
+    config.epochs = 0                          # ValidationError
+    config.model_copy(update={'epochs': 0})    # ValidationError
 
 ---------------------------------------------
-Accessing field values and definitions
+Inheritance
 ---------------------------------------------
 
-All field values are accessible as a plain dictionary via the ``values`` property:
+A subclass inherits the parameters and the conditions of its parent. When it overrides only
+the default value of a parameter, it keeps the constraints and the description. Tags and
+variants are not inherited:
 
 .. code-block:: python
 
-    class MyConfig(Configuration):
-        x: int = Param(5)
-        y: bool = Param(True)
+    class LongTrainerConfig(TrainerConfig):
+        epochs: int = Param(50)             # still 1 <= epochs <= 100
 
-    config = MyConfig()
-    config.values   # >>> {'x': 5, 'y': True}
+    class OpenTrainerConfig(TrainerConfig):
+        epochs: int = Param(500, ge=1)      # epochs >= 1, without an upper limit
 
-All ``FieldInfo`` definitions (type, default, constraints, metadata) are accessible
-via the ``fields`` property, which mirrors ``model_fields``:
+    class FreeTrainerConfig(TrainerConfig):
+        epochs: int = Param(-1, ge=None)    # any integer
 
-.. code-block:: python
-
-    config.fields           # >>> {'x': FieldInfo(...), 'y': FieldInfo(...)}
-    config.fields['x']      # >>> FieldInfo(default=5, ...)
-
-
----------------------------------------------
-Adding conditions
----------------------------------------------
-
-Beyond Pydantic's built-in field validation, ``Configuration`` supports runtime
-**conditions**: arbitrary callables that check invariants across one or more fields.
-
-A configuration is checked in two places, and the difference matters:
-
-.. mermaid::
-
-    flowchart LR
-        A["MyConfig(...)"] --> B["Pydantic<br/>types, ge/le, Literal, @model_validator"]
-        B --> C["a Configuration instance"]
-        C --> D["validate_conditions()<br/>the callables added with add_condition"]
-        D --> E["valid, or ValidationFailureException"]
-
-Pydantic runs at construction and cannot be escaped. Conditions run when
-something asks for them, which is what lets a sweep register a combination and
-then discard it as invalid rather than crashing on it.
-
-.. code-block:: python
-
-    from cinnamon.configuration import Configuration, Param, condition
-
-    class ModelConfig(Configuration):
-        hidden_size: int = Param(64, ge=1, variants=[100])
-        num_heads: int = Param(4, ge=1, variants=[8])
-
-        @condition
-        def heads_divide_hidden_size(self) -> bool:
-            """Every head gets the same share of the hidden size."""
-            return self.hidden_size % self.num_heads == 0
-
-The name of the method is the name of the condition, and its docstring is the
-description. ``Registry.build`` evaluates the condition on the default values and on
-every combination of variants, and rejects here the combination of 100 and 8. A
-dependency is a ``Configuration`` at that point, so a condition can read its
-parameters, as in ``self.model.hidden_size``. Only direct dependencies are resolved: a
-condition that reads a dependency of a dependency, as in
-``self.model.encoder.hidden_size``, raises ``UnresolvedDependencyException``. Declare it
-on the configuration that holds the key, here the one of ``model``.
-
-Every instance holds the conditions of its class and of its parents. A subclass
-replaces one by defining a method of the same name, which remains a condition even
-without the decorator.
-
-``add_condition`` adds a condition to one instance instead:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(10)
-        y: int = Param(5)
-
-    config = MyConfig()
-    config.add_condition(
-        name='x_equals_y',
-        condition=lambda c: c.x == c.y,
-        description='x and y must be equal'
-    )
-
-The condition name must be unique. Registering a second condition under a name
-already taken warns with a ``RuntimeWarning`` and replaces the first one.
-
-Conditions accept an optional ``tags`` set for grouping:
-
-.. code-block:: python
-
-    config.add_condition(
-        name='x_positive',
-        condition=lambda c: c.x > 0,
-        tags={'sanity'},
-        description='x must be positive'
-    )
-
-.. note::
-    All conditions are evaluated lazily — they are not checked at instantiation time. Use ``@model_validator`` for constraints
-    that should be enforced at construction.
-
-
----------------------------------------------
-Validating conditions
----------------------------------------------
-
-Outside resolution, conditions are evaluated explicitly by calling
-``validate_conditions``:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(10)
-        y: int = Param(5)
-
-    config = MyConfig()
-    config.add_condition(name='match', condition=lambda c: c.x == c.y)
-
-    config.validate_conditions()                # ✗ raises ValidationFailureException
-    config.validate_conditions(strict=False)    # returns ValidationResult(passed=False, ...)
-
-    config = config.model_copy(update={'x': 5})
-    config.add_condition(name='match', condition=lambda c: c.x == c.y)
-    config.validate_conditions()                # ✓ passes silently
-
-When ``strict=False``, a ``ValidationResult`` is returned instead of raising an exception,
-allowing callers to inspect the result programmatically:
-
-.. code-block:: python
-
-    result = config.validate_conditions(strict=False)
-    result.passed           # >>> False
-    result.error_message    # >>> 'Condition match failed!'
-
-If a ``Configuration`` has nested ``Configuration`` dependencies, ``validate_conditions``
-recursively validates them as well.
-
-
----------------------------------------------
-Searching fields by tag
----------------------------------------------
-
-Tags allow quickly retrieving fields that share a keyword:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int  = Param(10,   tags={'number'})
-        y: bool = Param(True, tags={'boolean'})
-        z: int  = Param(30,   tags={'number'})
-
-    config = MyConfig()
-
-    number_fields = {
-        name: config.meta[name]
-        for name in config.fields
-        if 'number' in config.meta[name].tags
-    }
-    # >>> {'x': ParamMeta(...), 'z': ParamMeta(...)}
-
-To filter by multiple tags, extend the condition:
-
-.. code-block:: python
-
-    target_tags = {'number', 'hyperparameter'}
-    matching = {
-        name: config.meta[name]
-        for name in config.fields
-        if target_tags & config.meta[name].tags  # non-empty intersection
-    }
-
-
-=============================================
-Default template
-=============================================
-
-``Configuration`` subclasses define their fields at class level — no explicit ``default()``
-override is needed in the typical case.
-The inherited ``default()`` classmethod is equivalent to calling the constructor with no
-arguments:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(5)
-
-    config = MyConfig.default()
-    # equivalent to: config = MyConfig()
-    config.x    # >>> 5
-
-For configurations that require custom initialisation logic, ``default()`` can be overridden:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(5)
-
-        @classmethod
-        def default(cls) -> 'MyConfig':
-            config = super().default()
-            config.add_condition(
-                name='x_positive',
-                condition=lambda c: c.x > 0
-            )
-            return config
-
-Inheritance works naturally — a subclass inherits all fields from its parent and may
-add new ones:
-
-.. code-block:: python
-
-    class MyConfig(Configuration):
-        x: int = Param(5)
-
-    class MyConfigExtension(MyConfig):
-        y: bool = Param(True)
-
-    config = MyConfigExtension.default()
-    config.x    # >>> 5  (inherited)
-    config.y    # >>> True
-
+A new constraint or a new type replaces all inherited constraints. A constraint set to
+``None`` removes them.
 
 =============================================
 Variants
 =============================================
 
-Instead of defining multiple ``Configuration`` subclasses for slight parameter variations,
-cinnamon supports **variants**: alternative values declared alongside a field's default.
+Variants are the values that a study compares with the default one. The default value must
+not appear among them, otherwise a ``ValidationError`` is raised.
+
+A configuration whose parameters have :math:`k_1, \dots, k_n` variants describes
+:math:`(k_1 + 1) \times \dots \times (k_n + 1)` combinations. ``ModelConfig`` has two
+parameters with one variant each, hence four combinations:
+
+.. list-table::
+    :header-rows: 1
+    :widths: 20 20 60
+
+    * - ``num_heads``
+      - ``dropout``
+      - Combination
+    * - 8
+      - 0.1
+      - The default configuration
+    * - 8
+      - 0.3
+      - Valid
+    * - 6
+      - 0.1
+      - Rejected by ``heads_divide_hidden``
+    * - 6
+      - 0.3
+      - Rejected by ``heads_divide_hidden``
+
+:doc:`resolution` describes how cinnamon derives a key for each combination. Outside the
+registry, the ``variants`` property lists the combinations that differ from the default:
 
 .. code-block:: python
 
-    class CustomConfig(Configuration):
-        x: int  = Param(5,     variants=[20, 42])
-        y: bool = Param(False, variants=[True])
-
-The default value must **not** appear in ``variants`` — cinnamon enforces this at
-instantiation and raises a ``ValidationError`` if a duplicate is detected.
-
-.. mermaid::
-
-    flowchart LR
-        X["x: Param(5, variants=[20, 42])<br/>three values"]
-        Y["y: Param(False, variants=[True])<br/>two values"]
-        X --> P["every combination<br/>3 x 2 = 6"]
-        Y --> P
-        P --> K["five variant keys<br/>plus the configuration itself"]
-
-The ``variants`` property returns all unique combinations of variant values, excluding
-the all-default combination (which is the configuration itself):
-
-.. code-block:: python
-
-    config = CustomConfig.default()
-    combos = config.variants
-
-Each entry in the returned list is a dict with two keys:
-
-- ``values``: the field values for this combination.
-- ``indexes``: the index of each value within its field's variant list (``0`` = default).
-
-.. code-block:: python
-
-    # combos[0] = {'values': {'x': 5,  'y': True},  'indexes': {'x': 0, 'y': 1}}
-    # combos[1] = {'values': {'x': 20, 'y': False}, 'indexes': {'x': 1, 'y': 0}}
-    # combos[2] = {'values': {'x': 20, 'y': True},  'indexes': {'x': 1, 'y': 1}}
-    # combos[3] = {'values': {'x': 42, 'y': False}, 'indexes': {'x': 2, 'y': 0}}
-    # combos[4] = {'values': {'x': 42, 'y': True},  'indexes': {'x': 2, 'y': 1}}
-
-Use ``model_copy`` to instantiate a specific variant:
-
-.. code-block:: python
-
-    variant = config.model_copy(update=combos[0]['values'])
-    variant.x   # >>> 5
-    variant.y   # >>> True
-
+    config = ModelConfig()
+    for combination in config.variants:
+        print(combination['values'])
+        variant = config.model_copy(update=combination['values'])
 
 =============================================
-Nesting (i.e., adding dependencies)
+Conditions
 =============================================
 
-``Configuration`` instances can be nested to compose more sophisticated configurations.
-Nesting is expressed via ``RegistrationKey`` values — loose pointers resolved at
-build time by the ``Registry``.
+A condition states which combinations of values are valid. It is a method decorated with
+``@condition`` that returns ``True`` for a valid configuration. The name of the method is the
+name of the condition, and its docstring is the description.
+
+Constraints and conditions are checked at different times:
+
+.. list-table::
+    :header-rows: 1
+    :widths: 30 30 40
+
+    * - Declaration
+      - Checked
+      - On failure
+    * - ``Param(ge=..., lt=...)``, types, and Pydantic validators
+      - When the configuration is created or changed
+      - ``ValidationError``
+    * - ``@condition``
+      - During :doc:`resolution`
+      - The key is invalid, and the reason names the condition
+
+Use a condition for a combination that a study should skip. Use a constraint, or the
+``@model_validator`` decorator of Pydantic, for a configuration that must never exist.
+
+A condition can read the parameters of a direct :doc:`dependency <dependencies>`, as in
+``self.model.hidden_size``. It cannot read a dependency of a dependency, which raises
+``UnresolvedDependencyException``. Declare such a condition on the configuration that holds
+the key.
+
+A subclass replaces a condition by defining a method with the same name.
+
+---------------------------------------------
+Conditions on one instance
+---------------------------------------------
+
+``add_condition`` adds a condition to a single instance. The name must be unique, and
+``tags`` are optional:
 
 .. code-block:: python
 
-    from cinnamon.registry import RegistrationKey
+    config = ModelConfig()
+    config.add_condition(
+        name='small_model',
+        condition=lambda c: c.hidden_size <= 128,
+        description='The model fits on one device',
+    )
 
-    class ChildConfig(Configuration):
-        z: int = Param(42)
+---------------------------------------------
+Checking conditions by hand
+---------------------------------------------
 
-    class ParentConfig(Configuration):
-        param_1: bool = Param(True,  variants=[False, True])
-        param_2: bool = Param(False, variants=[False, True])
-        child: RegistrationKey = Param(
-            RegistrationKey(name='child', tags={'default'}, namespace='testing')
-        )
-
-The ``dependencies`` property returns all fields whose value is a ``RegistrationKey``
-or a nested ``Configuration`` instance:
+``validate_conditions`` checks the conditions of an instance and of its nested
+configurations. It raises ``ValidationFailureException`` on failure, or returns a result with
+``strict=False``:
 
 .. code-block:: python
 
-    config = ParentConfig.default()
-    config.dependencies
-    # >>> {'child': RegistrationKey(name='child', tags={'default'}, namespace='testing')}
+    config = ModelConfig(num_heads=6)
+    result = config.validate_conditions(strict=False)
+    result.passed           # False
+    result.error_message    # names the failed condition
 
-.. note::
-    In cinnamon, nested configurations are called **dependencies**.
-    See :doc:`dependencies`
-    for how the ``Registry`` resolves and builds them automatically.
+=============================================
+Reading a configuration
+=============================================
+
+Parameters are ordinary attributes. The following properties describe a whole
+configuration:
+
+.. list-table::
+    :header-rows: 1
+    :widths: 30 70
+
+    * - Property
+      - Content
+    * - ``config.values``
+      - Dictionary from parameter names to values
+    * - ``config.fields``
+      - Dictionary from parameter names to Pydantic field definitions
+    * - ``config.dependencies``
+      - Parameters that hold registration keys
+    * - ``config.meta``
+      - Tags and variants of each parameter, as in ``config.meta.dropout.variants``
+
+``meta`` is also available on the class. Each instance has its own copy, so changing the
+metadata of one instance affects no other.
+
+Parameters can be searched by tag:
+
+.. code-block:: python
+
+    class TaggedConfig(Configuration):
+        lr: float = Param(1e-3, tags={'optimizer'})
+        dropout: float = Param(0.1, tags={'model'})
+
+    config = TaggedConfig()
+    [name for name in config.fields if 'optimizer' in config.meta[name].tags]   # ['lr']
+
+=============================================
+The default configuration
+=============================================
+
+``ModelConfig.default()`` returns the configuration that a registration stores, and is
+equivalent to ``ModelConfig()``. Override it only when creating the configuration needs more
+than default values.

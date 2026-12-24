@@ -93,16 +93,21 @@ def test_tutorial_project_runs_end_to_end(reset_registry):
 
 
 def test_examples_build(reset_registry):
-    """The whole examples tree is scanned, tutorial and pipeline together.
+    """The whole examples tree is scanned, with every project in it.
 
     The tutorial project binds ``components.summariser``, relative to its own
     folder. From here ``components`` is the pipeline's package, which has no such
-    module, so the tutorial's keys are rejected and only they are.
+    module, so the tutorial's keys are rejected. The six-head models of the
+    ``showcase`` project violate a condition, and so do the ``study`` tasks using them.
     """
     valid_keys, invalid_keys = Registry.build(directory=EXAMPLES)
 
     assert "examples" in {key.namespace for key in valid_keys}
-    assert {key.namespace for key in invalid_keys} == {"tutorial/summarisation"}
+    assert {key.namespace for key in invalid_keys} == {
+        "tutorial/summarisation",
+        "showcase",
+        "study",
+    }
     assert {"examples", "tutorial/summarisation"} <= set(Registry._EXP_NAMESPACES)
 
 

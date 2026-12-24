@@ -372,54 +372,33 @@ def test_the_retired_overview_url_still_resolves():
     )
 
 
-MD_PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
+MD_BLOCK = re.compile(r"```(python|text)\n(.*?)```", re.DOTALL)
 
 
 def test_the_readme_quickstart_runs(tmp_path):
     """The README's quickstart, executed rather than read.
 
-    It is the first thing anyone sees, and nothing had ever run it. Two of its
-    five steps did not work. Step 2 gave ``batch_size`` a default of 32 and then
-    listed 32 among its ``variants``, which cinnamon rejects outright. Step 4
-    called ``DataLoader.instantiate(...)``, a classmethod that died with the
-    ``Component`` base class -- the same defect that broke both shipped demos,
-    still sitting in the README a month later. Anyone following the page got a
-    traceback at step 2 and another at step 4.
-
-    Neither was reachable by the name checks above: ``DataLoader`` is the
-    reader's class rather than ours, and a default colliding with a variant is a
-    runtime error, not a missing name. Only running it finds this.
-
-    The blocks are laid out on disk the way the README tells the reader to lay
-    them out -- component in ``components.py``, registration under
-    ``configurations/`` -- and then run in a subprocess, because ``Registry`` is
-    class-level state and ``build`` scans the working directory.
+    Each python block starts with a comment naming its file. The blocks are written
+    to those files, the last one is run in a subprocess, and its output must match
+    the text block that the README shows. A subprocess is needed because ``Registry``
+    is class-level state.
     """
     readme = README.read_text()
     start = readme.index("## Quickstart")
     quickstart = readme[start : readme.index("## Key concepts", start)]
 
-    blocks = MD_PYTHON_BLOCK.findall(quickstart)
-    assert len(blocks) == 5, (
-        f"expected the 5 quickstart steps, found {len(blocks)} python blocks "
-        f"between '## Quickstart' and '## Key concepts'"
-    )
+    blocks = MD_BLOCK.findall(quickstart)
+    sources = [body for language, body in blocks if language == "python"]
+    (expected,) = [body for language, body in blocks if language == "text"]
+    assert len(sources) == 4
 
-    component, registration, build, instantiate, variants = blocks
-
-    (tmp_path / "components.py").write_text(component)
-    (tmp_path / "configurations").mkdir()
-    (tmp_path / "configurations" / "__init__.py").write_text("")
-    (tmp_path / "configurations" / "loader.py").write_text(registration)
-    (tmp_path / "main.py").write_text(
-        "from components import DataLoader\n"
-        "from configurations.loader import DataLoaderConfig\n"
-        f"{build}\n{instantiate}\n{variants}\n"
-        "print('quickstart ok')\n"
-    )
+    for source in sources:
+        path = tmp_path / source.splitlines()[0].removeprefix("# ")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
 
     result = subprocess.run(
-        [sys.executable, "main.py"],
+        [sys.executable, "run_study.py"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -429,7 +408,44 @@ def test_the_readme_quickstart_runs(tmp_path):
     assert result.returncode == 0, (
         f"the README quickstart does not run:\n{result.stderr}"
     )
-    assert "quickstart ok" in result.stdout
+    assert result.stdout == expected
+
+
+def test_the_readme_quickstart_matches_the_shipped_example():
+    """The README copies the files that the documentation includes."""
+    readme = README.read_text()
+
+    for name in (
+        "showcase/components.py",
+        "showcase/configurations/pipeline.py",
+        "study/configurations/tasks.py",
+        "run_study.py",
+    ):
+        source = (ROOT / "examples" / name).read_text()
+        assert f"```python\n# {name}\n{source}```" in readme, name
+
+
+def test_the_quickstart_page_shows_the_output_of_the_example():
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "examples" / "run_study.py")],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stderr
+    page = _dedent((DOCS / "quickstart.rst").read_text().replace("\n    ", "\n"))
+    assert result.stdout in page
+
+
+def test_the_readme_images_exist():
+    """The README is also shown on PyPI, so it links its images by absolute URL."""
+    images = re.findall(
+        r"raw\.githubusercontent\.com/nlp-unibo/cinnamon/main/([^\"\s)]+)",
+        README.read_text(),
+    )
+    assert images
+    assert [image for image in images if not (ROOT / image).is_file()] == []
 
 
 #: Links from the README into the documentation site. The README is rendered by

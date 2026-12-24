@@ -3,249 +3,120 @@
 Quickstart
 ****************************
 
-Let's consider a data loader class that reads a CSV file from disk.
+This page builds a small study in four steps. A project named ``showcase`` offers a data
+loader and a model, and a project named ``study`` uses both in a training task. The code
+needs only ``pip install cinnamon-core``.
 
-.. code-block:: python
+The two projects have the following layout:
 
-    import pandas as pd
+.. code-block:: text
 
-    class DataLoader:
-
-        def __init__(self, df_path: str):
-            self.df_path = df_path
-
-        def load(self):
-            return pd.read_csv(self.df_path)
-
-    if __name__ == '__main__':
-        loader = DataLoader('path/to/data')
-        data = loader.load()
-
-What if we want to run **multiple** ``DataLoader`` instances, each pointing to a
-different ``df_path``?
-
-The issue is that ``df_path`` is mixed into the code logic itself.
-Changing it means touching the class or its instantiation site — both of which tend
-to spread as a project grows.
-
-A cleaner approach is to **separate code logic from configuration**:
-
-.. code-block:: python
-
-    class DataLoaderConfig:
-
-        def __init__(self, df_path: str):
-            self.df_path = df_path
-
-    class DataLoader:
-
-        def __init__(self, config: DataLoaderConfig):
-            self.config = config
-
-        def load(self):
-            return pd.read_csv(self.config.df_path)
-
-    if __name__ == '__main__':
-        config = DataLoaderConfig(df_path='path/to/data')
-        loader = DataLoader(config)
-        data = loader.load()
-
-We now rely on **dependency injection** — the ``DataLoader`` does not know or care
-where its parameters come from.
-
-.. note::
-    The ``DataLoader``'s API does not change as we swap configurations.
+    showcase/
+        __init__.py
+        components.py
+        configurations/
+            __init__.py
+            pipeline.py
+    study/
+        configurations/
+            __init__.py
+            tasks.py
+    run_study.py
 
 =============================================
-Cinnamon
+1. Write the components
 =============================================
 
-Cinnamon formalises this pattern and adds validation, registration, and dependency
-resolution on top of it.
+A **component** is a Python class that implements behavior. It needs no base class, no
+decorator, and no import from cinnamon.
 
-Define your configuration by subclassing ``Configuration`` and declaring each field
-as a typed class annotation, optionally wrapped with ``Param``:
+``showcase/components.py``
 
-.. code-block:: python
-
-    from pathlib import Path
-    from cinnamon.configuration import Configuration, Param
-
-    class DataLoaderConfig(Configuration):
-        df_path: Path = Param(
-            'path/to/data',
-            description='Path to the CSV file to load'
-        )
-
-Define your component as an ordinary class. There is no base class to inherit and
-nothing to import — cinnamon imposes no APIs on your code logic:
-
-.. code-block:: python
-
-    class DataLoader:
-
-        def __init__(self, df_path: Path):
-            self.df_path = df_path
-
-        def load(self):
-            return pd.read_csv(self.df_path)
-
-To use both together without the registry:
-
-.. code-block:: python
-
-    if __name__ == '__main__':
-        config = DataLoaderConfig.default()
-        loader = DataLoader(**config.values)
-        data = loader.load()
-
-``config.values`` returns a plain ``{field_name: value}`` dictionary, which unpacks
-directly into the component's constructor.
-
-.. note::
-    ``DataLoaderConfig.default()`` is equivalent to ``DataLoaderConfig()``.
-    It returns a ``DataLoaderConfig`` instance with all fields set to their defaults.
+.. literalinclude:: ../../examples/showcase/components.py
+   :language: python
 
 =============================================
-Registration
+2. Declare the configurations
 =============================================
 
-In practice, cinnamon encourages a **register, bind, and build** workflow rather
-than directly instantiating configurations and components.
+A **configuration** declares the parameters that the constructor of a component receives.
+``Param`` holds the default value of a parameter, its range, its description, and its
+alternative values, which are called **variants**. A method decorated with ``@condition``
+relates several parameters.
 
-.. mermaid::
+``showcase/configurations/pipeline.py``
 
-    flowchart LR
-        A["register<br/>store the configuration under a key"]
-        B["bind<br/>name the component by import path"]
-        C["build<br/>Registry.build() resolves everything"]
-        D["from_key(key)<br/>a ready component"]
-        A --> B --> C --> D
+.. literalinclude:: ../../examples/showcase/configurations/pipeline.py
+   :language: python
 
-Once you have defined a ``Configuration`` and its corresponding component,
-you **register** the configuration in the ``Registry`` and **bind** it to the component.
-This is done via a ``RegistrationKey``: a compound identifier made up of a ``name``,
-an optional ``tags`` set, and a ``namespace``.
+``@register_class`` stores each configuration under a **registration key**, together with
+the import path of its component. A key combines a name, optional tags, and a namespace,
+which identifies the project.
 
-The most concise way to register is the ``@register_class`` decorator on the
-``Configuration`` itself:
-
-.. code-block:: python
-
-    from cinnamon.configuration import Configuration, Param
-    from cinnamon.registry import register_class
-
-    @register_class(
-        name='data_loader',
-        tags={'test'},
-        namespace='showcasing',
-        component='components.DataLoader'   # module path as a string
-    )
-    class DataLoaderConfig(Configuration):
-        df_path: Path = Param(
-            'path/to/data',
-            description='Path to the CSV file to load'
-        )
-
-When one ``Configuration`` class has to register under several keys, decorate the
-``@classmethod`` that builds each of them with ``@register_method`` instead.
-
-Alternatively, you can register programmatically using ``Registry.register_configuration()``
-inside a function decorated with ``@register``:
-
-.. code-block:: python
-
-    from cinnamon.registry import Registry, register
-
-    @register
-    def register_data_loader():
-        Registry.register_configuration(
-            config=DataLoaderConfig.default(),
-            name='data_loader',
-            tags={'test'},
-            namespace='showcasing',
-            component='components.DataLoader'
-        )
-
-Both approaches are equivalent. The ``@register_method`` style is more concise when
-the registration lives naturally on the configuration class. The ``@register`` style
-is useful when you want to re-use an existing ``Configuration`` without subclassing it.
+Registrations must be in a folder named ``configurations``, where cinnamon looks for them.
 
 =============================================
-Building
+3. Use them from another project
 =============================================
 
-The ``Registry`` does not execute registrations eagerly.
-Instead, call ``Registry.build()`` to scan your project's ``configurations`` folder,
-run all ``@register`` and ``@register_method`` decorators it finds, and resolve the
-full dependency graph:
+The study declares a task of its own. Two of its parameters hold the keys of the loader
+and of the model, which makes them **dependencies**.
 
-.. code-block:: python
+``study/configurations/tasks.py``
 
-    from pathlib import Path
-    from cinnamon.registry import Registry
+.. literalinclude:: ../../examples/study/configurations/tasks.py
+   :language: python
 
-    Registry.build(directory=Path('.'))
-
-After a successful build, construct a ``DataLoader`` instance from its registered key:
-
-.. code-block:: python
-
-    from cinnamon.registry import RegistrationKey
-
-    # From a key
-    key = RegistrationKey(name='data_loader', tags={'test'}, namespace='showcasing')
-    loader = Registry.from_key(key)
-
-    # Or with the key spelled out, optionally checking the type of the result
-    loader = Registry.instantiate(
-        name='data_loader',
-        tags={'test'},
-        namespace='showcasing',
-        expected_type=DataLoader,
-    )
-
-    data = loader.load()
-
-The ``Registry`` builds the ``DataLoaderConfig`` instance, resolves any dependencies,
-validates all conditions, and passes ``config.values`` to ``DataLoader.__init__``
-automatically.
-
-To swap the underlying implementation, you only need to change the ``RegistrationKey``
-— the calling code stays the same.
+With ``build_dependencies=True``, the task receives the loader and the model as constructed
+objects. ``run_method`` names the method that the command ``cmn-run`` calls.
 
 =============================================
-Beyond quickstart
+4. Resolve and run
 =============================================
 
-The **register, bind, and build** workflow unlocks a number of powerful features:
+``Registry.build`` loads the registrations, derives every combination of variants, and
+checks each of them. It returns the valid keys and the invalid ones.
 
-- **Nesting** components and configurations to compose more sophisticated pipelines.
-- Automatically generating ``Configuration`` **variants** for hyperparameter search.
-- Integrating **external** components and configurations written by other users.
-- Static and dynamic **condition** validation.
+``run_study.py``
 
-The :doc:`tutorial <tutorial/index>` is the natural next step: seven runnable files
-that introduce each of these one at a time, ending with a worked project laid out
-the way a real one is.
+.. literalinclude:: ../../examples/run_study.py
+   :language: python
 
-For reference depth, :doc:`concepts/index` covers each idea in turn: parameters,
-conditions and variants; how to structure registration code and the ``Registry``
-APIs; and how keys, containers and variants propagate through the dependency
-graph. :doc:`reference/commands` covers the four ``cmn-*`` commands.
+Running ``python run_study.py`` prints:
+
+.. code-block:: text
+
+    rejected: name=model--tags=['dropout=0.3', 'num_heads=6']--namespace=showcase
+    rejected: name=model--tags=['num_heads=6']--namespace=showcase
+    rejected: name=task--tags=['model.dropout=0.3', 'model.num_heads=6']--namespace=study
+    rejected: name=task--tags=['model.num_heads=6']--namespace=study
+    running:  name=task--namespace=study
+    5 epochs, dropout=0.1
+    running:  name=task--tags=['model.dropout=0.3']--namespace=study
+    5 epochs, dropout=0.3
+
+The model has two parameters with one variant each, hence four combinations. Those with 6
+heads violate ``heads_divide_hidden``, and so do the tasks that use them. The two remaining
+tasks run.
 
 =============================================
-Before you run anything
+Check a project from the command line
 =============================================
 
-``cmn-check`` resolves the whole registry and reports what is wrong: unresolved
-keys, with a suggestion for what you probably meant, and components whose
-``__init__`` does not match the configuration bound to them.
+``cmn-check`` loads and resolves a project without running it. It exits with a nonzero
+status when it finds an error, so it can serve as a commit hook or a step of continuous
+integration. External projects are listed in a JSON file:
 
 .. code-block:: bash
 
-    cmn-check -dir .
+    echo '["showcase"]' > external.json
+    cmn-check -dir study -ext external.json
 
-It imports none of your components to do it, so it stays fast on a project that
-takes a minute to import, and it exits non-zero when it finds errors — which makes
-it usable as a commit hook or a CI step.
+:doc:`reference/commands` describes the four commands.
+
+=============================================
+Next steps
+=============================================
+
+The :doc:`tutorial <tutorial/index>` introduces one idea per step, in files that can be run
+and changed. :doc:`concepts/index` describes each concept in full.

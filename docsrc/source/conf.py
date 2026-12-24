@@ -51,7 +51,6 @@ extensions = [
     "sphinx.ext.viewcode",
     "sphinx.ext.intersphinx",
     "sphinx_autodoc_typehints",
-    "sphinxcontrib.mermaid",
 ]
 
 intersphinx_mapping = {
@@ -133,6 +132,8 @@ html_context = {"default_mode": "auto"}
 # the words "Section Navigation" over an empty list.
 html_sidebars = {
     "index": [],
+    "quickstart": [],
+    "comparison": [],
     "project/contributing": [],
 }
 

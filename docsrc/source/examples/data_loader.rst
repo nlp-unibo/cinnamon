@@ -3,15 +3,13 @@
 Data Loader
 *************************************
 
-The first step of the pipeline is loading the IMDB dataset from disk (or downloading
-it if not yet available).
+The first component loads the IMDB dataset, and downloads it when it is not on disk.
 
 =============================================
 ``IMDBLoader``
 =============================================
 
-``IMDBLoader`` inherits from ``Component`` and handles downloading, extracting,
-and parsing the IMDB archive into a ``pandas.DataFrame``:
+``IMDBLoader`` downloads, extracts, and parses the IMDB archive into a ``pandas.DataFrame``:
 
 .. code-block:: python
 
@@ -43,11 +41,12 @@ and parsing the IMDB archive into a ``pandas.DataFrame``:
             test  = df[df.split == 'test' ].sample(frac=1)[:self.samples_amount]
             return train, None, test
 
-The key methods are:
+Its methods are:
 
-- ``download()`` — checks whether the archive needs downloading; downloads and extracts it if so; cleans up the archive afterwards.
-- ``load_data()`` — returns the full dataset as a ``DataFrame``, using a cached CSV if available.
-- ``get_splits()`` — returns shuffled train and test splits, capped at ``samples_amount`` rows each. The validation split is ``None`` in this example.
+- ``download()`` downloads and extracts the archive when needed, and then deletes it.
+- ``load_data()`` returns the full dataset, from a cached CSV file when available.
+- ``get_splits()`` returns shuffled training and test splits, with at most ``samples_amount`` rows
+  each. The validation split is ``None``.
 
 =============================================
 ``IMDBLoaderConfig``
@@ -88,9 +87,8 @@ The key methods are:
         def default(cls) -> 'IMDBLoaderConfig':
             return super().default()
 
-Each field maps directly to a parameter of ``IMDBLoader.__init__``.
-The ``run_method='load_data'`` binding means ``cmn-run`` will call
-``loader.load_data()`` when this key is selected for execution.
+Each parameter has the name of a parameter of ``IMDBLoader.__init__``. Since ``run_method`` is
+``'load_data'``, ``cmn-run`` calls that method when this key is selected.
 
 =============================================
 Demo script
@@ -112,10 +110,9 @@ Demo script
         df = loader.load_data()
         logging.info(df)
 
-``Registry.build()`` scans the ``configurations/`` folder, registers all keys,
-and resolves dependencies. ``Registry.instantiate()`` then retrieves the registered
-``IMDBLoaderConfig``, unpacks its values, and constructs the ``IMDBLoader`` instance.
+``Registry.build()`` loads and resolves the registrations, and ``Registry.instantiate()``
+constructs the loader with the values of its configuration.
 
 .. note::
     The demo script is at ``examples/demos/demo_data_loader.py``.
-    Run it from the ``examples/`` directory so relative paths resolve correctly.
+    Run it from the root of the repository with ``python -m examples.demos.demo_data_loader``.

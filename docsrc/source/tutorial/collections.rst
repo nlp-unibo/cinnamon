@@ -3,9 +3,8 @@
 5. Collections
 *********************************************
 
-A dependency field can hold a ``list`` of keys, or a ``dict`` of them keyed by
-string. Use a list when order is what matters — a pipeline of stages, a set of loss
-terms — and a dict when the members need names.
+A parameter can hold a list of keys, or a dictionary from strings to keys. Use a list when the
+order matters, and a dictionary when the members need names.
 
 .. code-block:: bash
 
@@ -15,8 +14,8 @@ terms — and a dict when the members need names.
    :language: python
    :pyobject: ModelConfig
 
-The component receives the container of keys, in the shape it was declared with,
-and ``Registry.from_keys`` builds the whole thing at once while keeping that shape.
+The component receives the keys in the same shape, and ``Registry.from_keys`` constructs all of
+them while keeping that shape.
 
 .. literalinclude:: ../../../examples/tutorial/05_collections.py
    :language: python
@@ -26,17 +25,10 @@ and ``Registry.from_keys`` builds the whole thing at once while keeping that sha
 What to notice
 ===============================================
 
-- **One level only.** ``list[list[RegistrationKey]]`` is refused, with an error that
-  says so. Nesting would mean inventing a path language to address a key inside a
-  container, and the graph would stop being a graph over keys.
-- ``Optional[list[RegistrationKey]]`` and the parameterized
-  ``RegistrationKey["mypackage.text.Tokenizer"]`` are both dependencies too. The
-  parameter is the dotted path of the type, so naming it imports nothing:
-  :doc:`../concepts/component` shows how.
-- A container varies through variants declared on the **whole field** — 
-  ``Param([a, b], variants=[[a], [a, b, c]])`` — not by its members varying
-  individually. :doc:`../concepts/dependencies` explains why, and what the derived tag looks
-  like.
+- Lists and dictionaries of keys cannot be nested.
+- ``Optional[list[RegistrationKey]]`` also declares dependencies.
+- A list or a dictionary varies as a whole, as in ``Param([a, b], variants=[[a], [a, b, c]])``. The
+  variants of its members are not inherited, as :doc:`../concepts/dependencies` describes.
 
 ===============================================
 The whole file
@@ -46,4 +38,4 @@ The whole file
    :language: python
    :linenos:
 
-Next: :doc:`conditions` — rejecting the combinations that make no sense.
+Next: :doc:`conditions` rejects invalid combinations.

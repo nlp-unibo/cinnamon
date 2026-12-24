@@ -3,18 +3,12 @@
 Overview
 =============================================
 
-The examples folder contains a complete machine-learning pipeline built with cinnamon.
-It is a good starting point to see how components and configurations work together
-in a real project.
+The pipeline has five components:
 
-The pipeline covers:
-
-- A ``DataLoader`` that downloads and parses the IMDB dataset.
-- Two ``Processor`` components — one for tf-idf features, one for label encoding.
-- An ``SVCModel`` wrapping scikit-learn's SVC classifier.
-- An ``SVCBenchmark`` that wires everything together and evaluates the model.
-
-All components are registered in the ``Registry`` and can be swapped independently.
+- ``IMDBLoader`` downloads and parses the IMDB dataset.
+- ``TfIdfProcessor`` computes tf-idf features, and ``LabelProcessor`` encodes the labels.
+- ``SVCModel`` wraps the SVC classifier of scikit-learn.
+- ``SVCBenchmark`` uses the other four to train and evaluate the classifier.
 
 =============================================
 Project layout
@@ -42,11 +36,12 @@ Project layout
 Installation
 =============================================
 
-Install cinnamon and the example dependencies:
+The pipeline is part of the repository, so clone it and install the ``examples`` extra:
 
 .. code-block:: bash
 
-    pip install "cinnamon-core[examples]"
+    git clone https://github.com/nlp-unibo/cinnamon && cd cinnamon
+    pip install -e ".[examples]"
 
 =============================================
 Running the demos
@@ -64,22 +59,14 @@ Run only the data loader:
 
     python -m examples.demos.demo_data_loader
 
-Run them as modules, from the root rather than from inside ``examples``. The
-components are bound by their full import path, ``examples.components.benchmark.SVCBenchmark``,
-so the directory that has to be importable is the one holding ``examples``.
-Running ``python demos/demo_benchmark.py`` from inside ``examples`` fails with
-``ModuleNotFoundError: No module named 'examples'`` at the moment the first
-component is built.
-
-Both scripts call ``Registry.build()`` to discover and register all configurations
-under the ``configurations/`` folder before building the components.
+Run both from the root of the repository, since the components are named by import paths that
+start with ``examples``.
 
 =============================================
 Using these components in your own project
 =============================================
 
-You can reuse the example components and configurations from your own project by
-pointing ``Registry.build()`` to the examples folder as an external directory:
+Another project can use these configurations by passing the folder as an external directory:
 
 .. code-block:: python
 
@@ -91,7 +78,7 @@ pointing ``Registry.build()`` to the examples folder as an external directory:
         external_directories=[Path('path/to/examples')]
     )
 
-Once built, you can register configurations that reference the example keys:
+Its configurations can then name the keys of the pipeline:
 
 .. code-block:: python
 
@@ -112,6 +99,4 @@ Once built, you can register configurations that reference the example keys:
         def default(cls) -> 'CustomBenchmarkConfig':
             return super().default()
 
-.. note::
-    Make sure to install the example dependencies before importing example components,
-    otherwise the import will fail during ``Registry.build()``.
+The folder that contains ``examples`` must be importable when the components are constructed.

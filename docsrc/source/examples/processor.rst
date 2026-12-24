@@ -3,8 +3,7 @@
 Processors
 *************************************
 
-Before training the SVM classifier, the raw text and labels need to be
-converted into numerical form. Two processor components handle this.
+Two components convert the text and the labels into numbers.
 
 =============================================
 ``TfIdfProcessor``
@@ -31,11 +30,8 @@ into a sparse tf-idf matrix:
                 self.vectorizer.fit(data.x.values)
             return self.vectorizer.transform(data.x.values)
 
-The ``**kwargs`` constructor accepts any ``TfidfVectorizer`` parameter.
-Configuration fields are forwarded directly since ``config.values`` unpacks into
-``TfIdfProcessor(**config.values)``.
-
-``TfIdfProcessorConfig`` exposes ``ngram_range`` as the primary configurable parameter:
+The constructor accepts every parameter of ``TfidfVectorizer``. ``TfIdfProcessorConfig`` declares
+one of them, ``ngram_range``:
 
 .. code-block:: python
 
@@ -81,8 +77,7 @@ Configuration fields are forwarded directly since ``config.values`` unpacks into
                 self.label_encoder.fit(labels)
             return self.label_encoder.transform(labels)
 
-``LabelProcessor`` takes no constructor parameters, so it can be bound directly to
-the base ``Configuration`` without defining a custom subclass:
+``LabelProcessor`` has no parameters, so its registration uses the base ``Configuration``:
 
 .. code-block:: python
 
@@ -95,7 +90,3 @@ the base ``Configuration`` without defining a custom subclass:
             tags={'label'},
             namespace='examples'
         )
-
-The ``@register`` decorator marks this function for automatic discovery by
-``Registry.build()``. The base ``Configuration.default()`` produces an empty
-configuration with no fields, which is all ``LabelProcessor`` needs.

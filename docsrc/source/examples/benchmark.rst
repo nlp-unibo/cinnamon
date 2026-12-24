@@ -3,8 +3,7 @@
 Benchmark
 *************************************
 
-``SVCBenchmark`` ties together the data loader, processors, and model into a single
-runnable pipeline.
+``SVCBenchmark`` trains and evaluates the classifier with the other four components.
 
 =============================================
 ``SVCBenchmark``
@@ -53,18 +52,8 @@ runnable pipeline.
             logging.info(f'Val info:\n{val_info}')
             logging.info(f'Test info:\n{test_info}')
 
-Notice that ``SVCBenchmark.__init__`` receives ``RegistrationKey`` objects, not built
-component instances. Each dependency is built lazily inside ``run()`` via
-``Registry.from_key(key)``.
-
-That is how every component receives its dependencies, and it is what makes the
-laziness possible. It means:
-
-- The ``Registry`` validates that each ``RegistrationKey`` exists and is resolvable,
-  but does not build the nested components eagerly.
-- Components are constructed only when ``run()`` is called, keeping memory usage low
-  until the pipeline actually starts.
-- Each nested component gets its own fresh instance per run, with no shared state.
+The benchmark receives the keys of its dependencies, which is the default. It constructs each of
+them in ``run()``, so that constructing the benchmark loads no data.
 
 =============================================
 ``SVCBenchmarkConfig``
@@ -101,19 +90,21 @@ laziness possible. It means:
         def default(cls) -> 'SVCBenchmarkConfig':
             return super().default()
 
-The four ``RegistrationKey`` fields point to the other registered components. The
-``Registry`` checks that each one resolves, and then hands the keys themselves to
-``SVCBenchmark.__init__``, which builds them lazily inside ``run()``.
-
-The default keys can be swapped by overriding individual fields via ``model_copy()``:
+A study replaces the classifier by subclassing this configuration and registering the subclass
+under its own key:
 
 .. code-block:: python
 
-    # Use a custom model instead of the default SVC
-    config = SVCBenchmarkConfig.default()
-    config = config.model_copy(update={
-        'model': RegistrationKey(name='model', tags={'custom'}, namespace='my_project')
-    })
+    @register_class(
+        name='benchmark',
+        namespace='my_project',
+        component='examples.components.benchmark.SVCBenchmark',
+        run_method='run',
+    )
+    class CustomBenchmarkConfig(SVCBenchmarkConfig):
+        model: RegistrationKey = Param(
+            RegistrationKey(name='model', tags={'custom'}, namespace='my_project')
+        )
 
 =============================================
 Demo script
@@ -134,26 +125,8 @@ Demo script
         )
         benchmark.run()
 
-``Registry.build()`` discovers and registers all four component configurations.
-``Registry.instantiate()`` builds the benchmark with its four ``RegistrationKey``
-fields intact. ``benchmark.run()`` then builds and runs each nested component in sequence.
-
 .. note::
-    The demo is at ``examples/demos/demo_benchmark.py``.
-    Run it from the ``examples/`` directory so that relative paths in
-    ``IMDBLoaderConfig`` (the ``datasets/`` subfolder) resolve correctly.
+    The demo script is at ``examples/demos/demo_benchmark.py``.
+    Run it from the root of the repository with ``python -m examples.demos.demo_benchmark``.
 
-=============================================
-Congratulations!
-=============================================
-
-That's the full pipeline — a customisable, plug-and-play machine-learning experiment
-where every stage can be swapped independently via ``RegistrationKey``.
-
-To extend it, you can:
-
-- Register a new ``model`` key pointing to a different classifier.
-- Register a new ``processor`` key with different tf-idf parameters.
-- Build a ``CustomBenchmarkConfig`` that mixes example and custom components.
-
-See the `catalog <catalog.html>`_ for the full list of registered keys.
+:doc:`catalog` lists the registered keys.

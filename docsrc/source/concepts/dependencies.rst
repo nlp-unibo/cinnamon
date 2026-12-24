@@ -1,441 +1,165 @@
 .. _dependencies:
 
-Registration Dependencies
+Dependencies
 *********************************************
 
-In :doc:`registration`, we saw that
-cinnamon pairs a ``Configuration`` to its component via a ``RegistrationKey``.
-Moreover, ``Configuration`` instances can nest other ``Configuration`` instances to compose
-more sophisticated ones (see :doc:`configuration`).
+A configuration uses another one through a parameter that holds its registration key. This
+parameter declares a **dependency**:
 
-What remains is the question of **how** to organise code so that cinnamon can find and
-wire everything together automatically.
+.. literalinclude:: ../../../examples/study/configurations/tasks.py
+   :language: python
+   :start-at: @register_class
 
-=============================================
-Code organisation
-=============================================
+The task depends on a data loader and on a model. It neither copies their parameters nor
+imports their configurations. Dependencies can be registered in any order, and a cycle of
+dependencies raises ``NotADAGException``.
 
-Registration functions (either ``@classmethod`` decorators or ad-hoc ``@register`` functions)
-can technically be written anywhere.
-However, cinnamon's ``Registry`` only scans files inside a folder named ``configurations``.
-This constraint is intentional: it avoids accidentally executing unrelated code during
-the registration scan.
-
-The recommended project layout is:
-
-.. code-block::
-
-    project_folder/
-        configurations/
-            data_loader.py
-        components/
-            data_loader.py
-
-A ``components`` folder is not required, but pairing component and configuration files
-by name makes it easy to navigate the project.
-
-For the above example the files would look like:
-
-``components/data_loader.py``
-
-.. code-block:: python
-
-    class DataLoader:
-
-        def __init__(self, folder_name: str):
-            self.folder_name = folder_name
-
-        def load(self):
-            ...
-
-``configurations/data_loader.py``
-
-.. code-block:: python
-
-    from pathlib import Path
-    from cinnamon.configuration import Configuration, Param
-    from cinnamon.registry import Registry, RegistrationKey, register_method
-
-    class DataLoaderConfig(Configuration):
-        folder_name: str = Param('my_custom_folder', description='folder to load data from')
-
-        @classmethod
-        @register_method(name='loader', tags={'default'}, namespace='testing',
-                         component='components.DataLoader')
-        def default(cls) -> 'DataLoaderConfig':
-            return super().default()
-
-.. note::
-    Defining a ``components`` folder is not mandatory, but it improves readability
-    by allowing users to quickly pair components and configurations.
-
+A dependency names a registered key. It cannot name a single derived key, such as the model
+with a dropout rate of 0.3. :ref:`Selecting one variant of a dependency <select_variant>`
+describes two alternatives.
 
 =============================================
-Resolving dependencies
+Variants follow dependencies
 =============================================
 
-Registering and nesting ``Configuration`` can quickly lead to dependency ordering problems.
-The addition of ``Configuration`` variants can further complicate this.
-
-To avoid requiring users to manually order registrations, cinnamon builds a
-dependency graph automatically — **independently of the registration order**.
-
-Consider the following two nested configurations:
-
-.. code-block:: python
-
-    from cinnamon.configuration import Configuration, Param
-    from cinnamon.registry import RegistrationKey
-
-    class NestedChild(Configuration):
-        x: int = Param(42)
-
-    class ParentConfig(Configuration):
-        param_1: bool = Param(True)
-        param_2: bool = Param(False)
-        child: RegistrationKey = Param(
-            RegistrationKey(name='test', tags={'nested'}, namespace='testing')
-        )
-
-The two registration functions below produce identical dependency graphs,
-regardless of the order in which they register the parent and child:
-
-.. code-block:: python
-
-    from cinnamon.registry import Registry, register
-
-    @register
-    def custom_registration():
-        Registry.register_configuration(
-            config=ParentConfig.default(),
-            name='test', tags={'parent'}, namespace='testing'
-        )
-        Registry.register_configuration(
-            config=NestedChild.default(),
-            name='test', tags={'nested'}, namespace='testing'
-        )
-
-    @register
-    def custom_registration():
-        # Order reversed — the result is identical
-        Registry.register_configuration(
-            config=NestedChild.default(),
-            name='test', tags={'nested'}, namespace='testing'
-        )
-        Registry.register_configuration(
-            config=ParentConfig.default(),
-            name='test', tags={'parent'}, namespace='testing'
-        )
-
-.. note::
-    The same ordering independence applies to ``@register_method`` decorators.
-
-This is possible because the ``Registry`` builds a directed acyclic graph (DAG) of
-dependencies and resolves them bottom-up — children before parents — regardless of
-the order they were registered.
-
-.. mermaid::
-
-    flowchart TD
-        P["parent<br/>child: RegistrationKey"]
-        C["child<br/>x: int = Param(42)"]
-        P -- "declares a key" --> C
-        C == "resolved first, then handed to the parent" ==> P
-
-A field holding a key points *down* the graph, and resolution walks *up* it: the
-child becomes a ``Configuration`` instance before the parent that names it is
-built, so the parent never sees an unresolved key.
-
-``Registry.build()`` is the one call that does all of it:
-
-.. mermaid::
-
-    flowchart LR
-        S["scan<br/>every configurations/ folder"]
-        E["execute<br/>@register and @register_method"]
-        G["graph<br/>one edge per key-valued field"]
-        V["expand<br/>one key per variant combination"]
-        R["resolve<br/>children before parents"]
-        S --> E --> G --> V --> R
-
-Nothing in this sequence imports a component: the binding is a string, and it is
-imported only when something is actually built.
-
-To trigger registration and resolution, call ``Registry.build()``:
-
-.. code-block:: python
-
-    from pathlib import Path
-    from cinnamon.registry import Registry
-
-    Registry.build(directory=Path('.'))
-
-This instructs the ``Registry`` to scan all ``configurations`` folders under the
-current working directory, execute every ``@register`` and ``@register_method``
-decorator it finds, and then resolve the full dependency graph.
-
-.. note::
-    ``Registry.build()`` searches recursively — nested ``configurations`` folders
-    within subdirectories are also picked up automatically.
-
-
-=============================================
-Varying a dependency
-=============================================
-
-A scalar dependency varies like any other field, and the parent gains one key
-per alternative. What distinguishes those parent keys is worth understanding,
-because it is derived rather than chosen.
-
-**A parent's variant tags are the child key's tags, prefixed by the field
-name.** The child's ``name`` and ``namespace`` are not part of it.
-
-Most of the time the alternatives are produced by the child itself. A child
-that declares ``Param(1, variants=[2])`` resolves to a variant key tagged
-``sentences=2``, and that tag propagates upward:
+A parameter that holds one key inherits the variants of its dependency. The study therefore
+has one task per model, although it declares no variants:
 
 .. code-block:: text
 
-    name=strategy--tags=['truncate']
-    name=strategy--tags=['sentences=2', 'truncate']
-    name=summariser--namespace=tutorial/summarisation
-    name=summariser--tags=['strategy.sentences=2', 'strategy.truncate']
+    name=task--namespace=study
+    name=task--tags=['model.dropout=0.3']--namespace=study
 
-.. mermaid::
+The tags of the model are prefixed with the name of the parameter that holds it. Deeper
+dependencies extend the prefix, as in ``task.model.dropout=0.3``.
 
-    flowchart LR
-        C1["child<br/>tags=['truncate']"]
-        C2["child variant<br/>tags=['sentences=2', 'truncate']"]
-        P1["parent<br/>tags=['strategy.truncate']"]
-        P2["parent variant<br/>tags=['strategy.sentences=2', 'strategy.truncate']"]
-        C1 -- "prefixed by the field name" --> P1
-        C2 -- "prefixed by the field name" --> P2
+---------------------------------------------
+Alternative dependencies
+---------------------------------------------
 
-``strategy.sentences=2`` reads as "the ``strategy`` field pointing at the child
-tagged ``sentences=2``". Every child variant carries a distinct ``param=value``
-tag, so every parent key is distinct, and the hierarchy stays readable however
-deep the nesting goes.
-
-**A key whose dependency is invalid is invalid too, at any depth.** The
-dependency may fail a condition, or fail Pydantic validation, as
-``Param(0.1, lt=1, variants=[1.5])`` does. Either way every key above it
-appears among the invalid keys with the reason
-``Dependency <key> is invalid: <reason>``, which names the dependency and
-carries its error, nested once per level. A sweep containing one bad value
-therefore still resolves the others.
-
-**A key that its component cannot be built from is invalid.** This is the case
-when the configuration has a field that the component's ``__init__`` does not
-take, or when the component path names a module or class that its package does not
-hold. The source of the component is read first, and the component is imported
-only to confirm a problem found there, so a correct project resolves without
-importing any component. Two cases are left to ``cmn-check``: a required parameter
-without a field, which a parent may supply, and a top-level package that is not
-found, which may only be missing from this environment.
-
-A key rejected before its configuration could be built is not registered:
-one whose own values fail Pydantic validation, and one that uses such a key.
-Every other invalid key stays registered until ``Registry.build`` removes it,
-so ``Registry.dag_resolution`` alone leaves it available for inspection.
-
-.. versionchanged:: 3.1.1
-   A dependency variant failing Pydantic validation no longer stops resolution
-   with ``NotRegisteredException``. ``Registry.expand_configuration`` returns
-   the key and every key derived from it, valid or not, where a first
-   expansion used to return only the valid ones.
-
-.. versionchanged:: 3.1.2
-   A key failing a condition two or more levels down invalidates every key
-   above it, not only its parent. The reason of a key rejected for a
-   dependency that failed a condition starts with
-   ``Dependency <key> is invalid:``, where it used to be the dependency's own
-   error.
-
-The other way to vary a dependency is to name the alternatives yourself:
+A parameter can also list alternative keys as variants:
 
 .. code-block:: python
 
-    class TrainerConfig(Configuration):
-        loader: RegistrationKey = Param(
-            RegistrationKey(name='loader', tags={'csv'}, namespace='data'),
-            variants=[
-                RegistrationKey(name='loader', tags={'json'}, namespace='data'),
-                RegistrationKey(name='loader', tags={'parquet'}, namespace='data'),
-            ],
-        )
+    from cinnamon import Configuration, Namespace, Param, RegistrationKey
 
-This yields ``loader.csv``, ``loader.json`` and ``loader.parquet`` — three
-distinct parent keys — because each alternative carries a distinct tag.
+    NAMESPACE = Namespace('study')
+    CSV = NAMESPACE.key('loader', 'csv')
+    JSON = NAMESPACE.key('loader', 'json')
+
+    class TaskConfig(Configuration):
+        loader: RegistrationKey = Param(CSV, variants=[JSON])
 
 .. warning::
-    **Alternatives declared this way must carry distinct, non-empty tags.**
-    Only tags are inherited, so two alternatives with the same tag set derive
-    the same parent key, and alternatives with *no* tags — distinguished only
-    by ``name``, as in ``loader-csv`` and ``loader-json`` — derive the parent's
-    own key.
-
-    Both raise ``VariantKeyCollisionException`` during resolution. They were
-    silent until 2.1.2: the second registration was skipped, the second graph
-    edge was a no-op, and the project came out with fewer keys than it declared
-    with nothing to say so. The untagged case also left a self-loop in the
-    dependency graph, which ``check_registration_graph`` could not see because
-    it ran before expansion.
-
-    Tags are what makes a key addressable, so tagging alternatives is worth
-    doing on its own merits: ``loader.parquet`` says what the run used, while a
-    key distinguished only by the child's name would say nothing.
+    Alternative keys must have distinct tags. Only tags are inherited, so two alternatives
+    that differ in name alone would derive the same key. This raises
+    ``VariantKeyCollisionException``.
 
 =============================================
-Depending on many registrations
+Lists and dictionaries of keys
 =============================================
 
-A dependency field can hold a ``list`` of keys, or a ``dict`` of them keyed by
-string. Use a list when order is what matters — a pipeline of stages, a set of loss
-terms — and a dict when the members need names:
+A parameter can hold a list of keys, or a dictionary from strings to keys. Each member is a
+dependency:
 
 .. code-block:: python
 
-    from cinnamon.configuration import Configuration, Param
-    from cinnamon.registry import RegistrationKey, Registry
+    from cinnamon import Configuration, Namespace, Param, RegistrationKey
 
-    def key(name):
-        return RegistrationKey(name=name, namespace='nlp')
+    NAMESPACE = Namespace('study')
+    CROSS_ENTROPY = NAMESPACE.key('cross_entropy')
+    SPARSITY = NAMESPACE.key('sparsity')
+    ACCURACY = NAMESPACE.key('accuracy')
 
-    class ModelConfig(Configuration):
-        losses: list[RegistrationKey] = Param([key('cross_entropy'), key('sparsity')])
-        metrics: dict[str, RegistrationKey] = Param({'accuracy': key('accuracy')})
-
-Every member becomes an edge in the dependency graph, so a typo in any one of them
-is reported by ``cmn-check`` rather than surfacing when you try to build.
-
-The component receives the container of keys, exactly as declared.
-:meth:`~cinnamon.registry.Registry.from_keys` builds the whole thing while keeping
-its shape:
-
-.. code-block:: python
-
-    class Model:
-
-        def __init__(self, losses, metrics):
-            self.losses = Registry.from_keys(losses)     # list -> list, in order
-            self.metrics = Registry.from_keys(metrics)   # dict -> dict, same labels
-
-It accepts a single key too, so a field typed
-``RegistrationKey | list[RegistrationKey]`` needs no branch, and passes ``None``
-through so an optional dependency left unset stays unset. It builds eagerly — keep
-an explicit loop when a child should only be built under some condition.
-
-Only one level of nesting is supported. ``list[list[RegistrationKey]]`` and
-``dict[str, list[RegistrationKey]]`` raise ``TypeError`` when the dependency is
-inspected, with a message saying so.
-
----------------------------------------------
-Varying a container
----------------------------------------------
-
-A container varies **as a whole container**. Each variant is a complete
-replacement for the field's value, and lists and dicts behave the same way:
-
-.. code-block:: python
-
-    class ModelConfig(Configuration):
+    class ObjectiveConfig(Configuration):
         losses: list[RegistrationKey] = Param(
-            [CE],
-            variants=[[CE, SPARSITY], []],          # add one, or drop them all
+            [CROSS_ENTROPY],
+            variants=[[CROSS_ENTROPY, SPARSITY]],
         )
-        metrics: dict[str, RegistrationKey] = Param(
-            {'acc': ACCURACY},
-            variants=[{'acc': ACCURACY, 'f1': F1}],  # labels vary too
-        )
+        metrics: dict[str, RegistrationKey] = Param({'accuracy': ACCURACY})
 
-Everything that applies to an ordinary variant applies here. A container variant
-combines with the other varying fields, so the sweep is still the full product; a
-member that appears only inside a variant is a dependency like any other, checked
-and resolved; and a variant identical to the default is rejected, because it
-changes nothing.
+A list or a dictionary varies as a whole, and each variant replaces the entire value. The
+variants of the members are not inherited, since three losses with three variants each would
+otherwise yield 64 combinations from one parameter.
 
-.. note::
-    **A container does not multiply its members' variants into the parent, while a
-    scalar dependency does.** Three losses with three variants each would otherwise
-    be twenty-seven parent keys from a single field. Those member variants are
-    still registered and usable on their own -- they simply do not compose upward.
-    To vary a container, vary the whole thing.
+A variant of a list or a dictionary is tagged by its position, as in ``losses=variant-1``.
+``cmn-check`` prints the value behind each of these tags.
 
-.. note::
-    Container variants are tagged by index -- ``losses=variant-1`` -- because the
-    contents of a list or dict do not reduce to a short, stable label the way a
-    scalar value does. The index follows declaration order, so keys stay the same
-    across runs and machines, but the tag does not tell you what is in the
-    variant. ``cmn-check`` prints an **Indexed Variants** section saying what each
-    one holds.
+Lists and dictionaries cannot be nested, and a nested container raises ``TypeError``.
 
 =============================================
-External dependencies
+External projects
 =============================================
 
-Cinnamon is designed to be a community framework. You may need to import
-configurations and components written by others and build on top of them.
-
-The ``Registry`` supports loading registrations from directories outside your own project.
-You can also define ``Configuration`` fields that point to externally registered keys.
-
-For example, suppose a ``DataLoaderConfig`` variant depends on an external preprocessor:
+A key can belong to another project, and it is written in the same way. The only other
+requirement is to pass the directory of the external project:
 
 .. code-block:: python
 
-    from cinnamon.configuration import Configuration, Param
-    from cinnamon.registry import RegistrationKey, register_method
+    from pathlib import Path
+    from cinnamon import Registry
 
-    class DataLoaderConfig(Configuration):
-        folder_name: str = Param('my_custom_folder')
-
-        @classmethod
-        @register_method(name='loader', tags={'default'}, namespace='testing',
-                         component='components.DataLoader')
-        def default(cls) -> 'DataLoaderConfig':
-            return super().default()
-
-        @classmethod
-        @register_method(name='loader', tags={'external'}, namespace='testing',
-                         component='components.DataLoader')
-        def external_variant(cls) -> 'DataLoaderConfig':
-            config = cls()
-            # processor is defined in an external project
-            config = config.model_copy(update={
-                'processor': RegistrationKey(name='processor', namespace='external')
-            })
-            return config
-
-.. note::
-    To use ``model_copy`` to add a new field, the field must already be declared
-    on the class. If ``processor`` is not declared in ``DataLoaderConfig``, add it
-    as an optional field:
-
-    .. code-block:: python
-
-        from typing import Optional
-
-        class DataLoaderConfig(Configuration):
-            folder_name: str = Param('my_custom_folder')
-            processor: Optional[RegistrationKey] = Param(None)
-
-To avoid a ``NamespaceNotFoundException`` when the external key is resolved, inform
-the ``Registry`` where that namespace was declared by passing ``external_directories``
-to ``Registry.build()``:
-
-.. code-block:: python
-
-    Registry.build(
-        directory=Path('.'),
-        external_directories=[Path('path/to/external/project')]
+    valid, invalid = Registry.build(
+        directory=Path('study'),
+        external_directories=[Path('showcase')],
     )
 
-The ``Registry`` will scan the external project's ``configurations`` folder,
-register its keys, and make them available for dependency resolution alongside
-your own.
+``Registry.build`` executes the registrations of the study. It executes those of an external
+project only when a dependency names one of its keys. A key in a namespace that no given
+project declares raises ``NamespaceNotFoundException``.
 
-Python keeps one module per name, so two projects that both hold, for example, a
-``components.py`` cannot both build their components in one process. Building a
-component whose module is already imported from another project raises a
-``ComponentModuleConflictException``. A module inside a package with a unique name,
-such as ``my_project.components``, avoids the conflict.
+Each namespace belongs to a single project. Two projects that declare the same namespace
+raise ``DuplicateNamespaceException``.
+
+---------------------------------------------
+Changing an external configuration
+---------------------------------------------
+
+A project changes the parameters of an external configuration by subclassing it, and
+registers the subclass under a key of its own:
+
+.. code-block:: python
+
+    from cinnamon import Param, register_class
+    from showcase.configurations.pipeline import ModelConfig
+
+    @register_class(name='model', namespace='study', component='showcase.components.Model')
+    class StudyModelConfig(ModelConfig):
+        dropout: float = Param(0.3)
+
+The subclass keeps the ranges, the descriptions, and the conditions of ``ModelConfig``. Python
+must be able to import the external project, for instance because it is installed.
+
+.. _select_variant:
+
+---------------------------------------------
+Selecting one variant of a dependency
+---------------------------------------------
+
+A study may need only one variant of an external model. The first way is the subclass above,
+which sets the value as default. The second way is a condition of the task:
+
+.. code-block:: python
+
+    from cinnamon import condition
+
+    class SelectiveTaskConfig(TaskConfig):
+        @condition
+        def high_dropout(self) -> bool:
+            return self.model.dropout == 0.3
+
+This condition also rejects the task with the default model, which ``cmn-check`` reports as
+an error. Prefer the subclass when the project is checked automatically.
+
+---------------------------------------------
+Modules of external projects
+---------------------------------------------
+
+Python keeps one module per name. Two projects that both contain a top-level module named
+``components`` cannot both construct their components in one process. Constructing the second
+one raises ``ComponentModuleConflictException``. A module inside a package with a unique
+name, such as ``showcase.components``, avoids this conflict.
+
+Inside an external project that is a Python package, import other configuration scripts with
+a relative or a fully qualified name, such as ``from .keys import MODEL``. A top-level name
+such as ``configurations.keys`` refers to the main project.

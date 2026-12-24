@@ -9,12 +9,18 @@
     max-width: 70rem;
 }
 
-/* Mermaid renders at its natural size and then gets scaled by the theme, which
-   on a wide diagram leaves text too small to read. Capping the height instead
-   keeps the labels legible. */
-.mermaid svg {
-    height: auto !important;
-    max-height: 620px;
+/* A figure scales down with the column until its text would be too small to read,
+   and scrolls from there on. */
+div.figure {
+    max-width: 60rem;
+    margin: 1.5rem auto;
+    padding: 0;
+    overflow-x: auto;
+}
+
+div.figure img {
+    width: 100%;
+    min-width: 40rem;
 }
 
 /* A wide table stays inside the column rather than pushing the page sideways. */

@@ -3,7 +3,7 @@
 SVM Classifier
 *************************************
 
-The model stage wraps scikit-learn's ``SVC`` as a cinnamon ``Component``.
+The model wraps the ``SVC`` classifier of scikit-learn.
 
 =============================================
 ``SVCModel``
@@ -40,9 +40,8 @@ The model stage wraps scikit-learn's ``SVC`` as a cinnamon ``Component``.
         def predict(self, x) -> Any:
             return self.model.predict(X=x)
 
-``fit()`` trains the SVC and returns evaluation metrics for both train and (optional)
-validation sets. ``evaluate()`` returns ``f1`` and ``acc`` scores. ``predict()``
-wraps ``model.predict()`` directly.
+``fit()`` trains the classifier and evaluates it on the training set, and on the validation set
+when given. ``evaluate()`` returns the F1 score and the accuracy.
 
 =============================================
 ``SVCModelConfig``
@@ -68,7 +67,5 @@ wraps ``model.predict()`` directly.
         def default(cls) -> 'SVCModelConfig':
             return super().default()
 
-The three fields correspond exactly to the three parameters of ``SVCModel.__init__``.
-When the ``Registry`` builds ``SVCModel``, it calls ``SVCModel(**config.values)``,
-which unpacks ``{'C': 1.0, 'kernel': 'linear', 'class_weight': 'balanced'}``
-directly into the constructor.
+The registry constructs the model as ``SVCModel(C=1.0, kernel='linear',
+class_weight='balanced')``.

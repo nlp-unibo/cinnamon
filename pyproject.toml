@@ -4,14 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 # The distribution is "cinnamon-core"; the import package is "cinnamon".
-# They differ because "cinnamon" on PyPI belongs to an unrelated project, and
-# because this is the package that has been published since 2023 -- the 0.2.x
-# releases of cinnamon-core are the direct ancestors of this one. The old
-# cinnamon-generic / cinnamon-th / cinnamon-tf split is superseded by this
-# single distribution.
+# They differ because "cinnamon" on PyPI belongs to an unrelated project.
 name = "cinnamon-core"
 dynamic = ["version"]
-description = "A simple framework for general-purpose configuration and code logic de-coupling."
+description = "Declare, check, and reuse the configurations of machine learning experiments."
 readme = "README.md"
 authors = [
     { name = "Federico Ruggeri", email = "federico.ruggeri6@unibo.it" }
@@ -76,8 +72,7 @@ examples = [
 docs = [
     "sphinx>=7.0",
     "sphinx-autodoc-typehints>=2.0",
-    "pydata-sphinx-theme>=0.15",
-    "sphinxcontrib-mermaid>=1.0"
+    "pydata-sphinx-theme>=0.15"
 ]
 
 [project.scripts]

@@ -3,51 +3,52 @@
 Concepts
 *********************************************
 
-Four ideas hold the library up. A **configuration** declares typed parameters, a
-**component** is the plain class those parameters are handed to, a
-**registration** binds the two under a key, and a **dependency** lets one
-registration point at another.
+Cinnamon separates what an experiment can be configured with from how it behaves. A
+**component** is a Python class that implements behavior, such as a model. A
+**configuration** declares the parameters that the constructor of a component receives.
 
-.. mermaid::
+.. container:: figure
 
-    flowchart LR
-        C["Configuration<br/>typed parameters"]
-        K["RegistrationKey<br/>name, tags, namespace"]
-        P["component path<br/>'mypkg.models.SVC'"]
-        R["Registry"]
-        O["built component<br/>parameters passed in"]
+    .. image:: /_static/figures/concepts-light.svg
+        :class: only-light
+        :alt: A configuration declares the values, the registry stores it under a key, resolution checks the combinations, and a component is constructed from a valid key.
 
-        C --> K
-        P --> K
-        K --> R
-        R --> O
-        K -. "a field may hold another key" .-> C
+    .. image:: /_static/figures/concepts-dark.svg
+        :class: only-dark
+        :alt: A configuration declares the values, the registry stores it under a key, resolution checks the combinations, and a component is constructed from a valid key.
 
-Read them in order. Each page assumes the one before it.
+The pages follow the order in which a project uses these concepts, and each page assumes
+the previous ones.
 
 .. list-table::
     :header-rows: 1
     :widths: 25 75
 
     * - Page
-      - What it covers
+      - Content
     * - :doc:`configuration`
-      - ``Param``, type constraints, conditions, variants, nesting
-    * - :doc:`component`
-      - how parameters and dependencies reach a plain class, and what a built one remembers
+      - Parameters, constraints, variants, and conditions
     * - :doc:`registration`
-      - ``RegistrationKey``, the three ways to register, and the ``Registry`` API
+      - Registration keys, and how to register a configuration
     * - :doc:`dependencies`
-      - keys as fields, children-first resolution, containers, external projects
+      - Configurations that use other configurations, also from external projects
+    * - :doc:`resolution`
+      - How keys are derived, checked, and rejected
+    * - :doc:`component`
+      - How to select a key and construct its component
+    * - :doc:`limitations`
+      - What cinnamon does not do, and what to watch for
 
-If you have not run anything yet, :doc:`../quickstart` is shorter and gets you to
-working code first.
+The examples come from the two projects of the :doc:`../quickstart`: ``showcase`` offers a
+data loader and a model, and ``study`` uses both in a task.
 
 .. toctree::
     :maxdepth: 2
     :hidden:
 
     configuration
-    component
     registration
     dependencies
+    resolution
+    component
+    limitations
