@@ -2025,7 +2025,7 @@ class Registry:
             resolved_config = Registry.resolve_configuration(
                 config=variant_config.model_copy(deep=True)
             )
-            validation_result = resolved_config.validate_conditions(strict=False)
+            validation_result = resolved_config._validate_own_conditions(strict=False)
 
             problem = binding_problem or cls._unbound_dependency(
                 config_info, variant_info["values"]
@@ -2046,7 +2046,7 @@ class Registry:
             resolved_config = Registry.resolve_configuration(
                 config=config.model_copy(deep=True)
             )
-            validation_result = resolved_config.validate_conditions(strict=False)
+            validation_result = resolved_config._validate_own_conditions(strict=False)
 
             problem = binding_problem or cls._unbound_dependency(
                 config_info, config.values

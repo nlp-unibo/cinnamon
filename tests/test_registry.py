@@ -2,7 +2,7 @@ from typing import List
 
 import pytest
 
-from cinnamon.configuration import Configuration, Param
+from cinnamon.configuration import Configuration, Param, condition
 from cinnamon.registry import (
     ConfigurationInfo,
     RegistrationKey,
@@ -14,6 +14,7 @@ from cinnamon.utility.exceptions import (
     AlreadyRegisteredException,
     NotADAGException,
     NotRegisteredException,
+    UnresolvedDependencyException,
 )
 from tests.fixtures import (
     BaseConfig,
@@ -701,7 +702,7 @@ def test_direct_expansion_rejects_dependents_of_unvalidated_variant(
 
 
 _CONDITION_PROJECT = """\
-from cinnamon.configuration import Configuration, Param
+from cinnamon.configuration import Configuration, Param, condition
 from cinnamon.registry import RegistrationKey, Registry, register
 
 
@@ -832,6 +833,94 @@ def test_a_condition_failure_invalidates_every_ancestor(reset_registry):
     # is registered, so it can still be inspected after dag_resolution.
     for key in invalid_keys:
         assert Registry.in_registry(key), key
+
+
+class _ReadingMid(Configuration):
+    leaf: RegistrationKey = Param(RegistrationKey("leaf", namespace="testing"))
+
+    @condition
+    def leaf_is_narrow(self) -> bool:
+        return self.leaf.width == 48
+
+
+class _TwoLevelTop(Configuration):
+    mid: RegistrationKey = Param(RegistrationKey("mid", namespace="testing"))
+
+    @condition
+    def mid_leaf_is_narrow(self) -> bool:
+        return self.mid.leaf.width == 48
+
+
+def test_a_dependency_can_hold_a_condition_on_its_own_dependency(reset_registry):
+    """The conditions of a dependency are not checked again for its parents.
+
+    Dependencies are resolved one level deep, so this second check gave the
+    condition of ``mid`` the key of ``leaf`` and raised ``AttributeError``.
+    """
+    for config_class, name in [
+        (_EvenLeaf, "leaf"),
+        (_ReadingMid, "mid"),
+        (_EvenTop, "top"),
+    ]:
+        Registry.register_configuration(
+            config=config_class(), name=name, namespace="testing"
+        )
+
+    valid_keys, invalid_keys = Registry.dag_resolution()
+
+    assert {str(key) for key in valid_keys if key.name == "top"} == {
+        "name=top--tags=['mid.leaf.width=48']--namespace=testing"
+    }
+    reasons = {str(key): key.metadata for key in invalid_keys}
+    assert "Condition leaf_is_narrow failed" in reasons["name=top--namespace=testing"]
+
+
+def test_validate_conditions_checks_resolved_dependencies(reset_registry):
+    """Called directly, it still checks the conditions of dependencies first."""
+    for config_class, name in [(_EvenLeaf, "even"), (_OddDefaultLeaf, "odd")]:
+        Registry.register_configuration(
+            config=config_class(), name=name, namespace="testing"
+        )
+
+    def validate(name):
+        key = RegistrationKey(name, namespace="testing")
+        config = Registry.resolve_configuration(_EvenMid(leaf=key))
+        return config.validate_conditions(strict=False)
+
+    assert validate("even").passed
+    assert validate("odd").error_message == "Condition even failed!"
+    # A dependency that is still a key has no conditions to check yet.
+    assert _EvenMid().validate_conditions().passed
+
+
+def test_a_condition_cannot_read_two_levels_down(reset_registry):
+    """The error names the condition, its configuration, and the unresolved key."""
+    for config_class, name in [
+        (_EvenLeaf, "leaf"),
+        (_EvenMid, "mid"),
+        (_TwoLevelTop, "top"),
+    ]:
+        Registry.register_configuration(
+            config=config_class(), name=name, namespace="testing"
+        )
+
+    with pytest.raises(UnresolvedDependencyException) as raised:
+        Registry.dag_resolution()
+
+    message = str(raised.value)
+    assert "Condition mid_leaf_is_narrow of _TwoLevelTop reads 'width'" in message
+    assert "name=leaf" in message
+
+
+def test_an_attribute_error_of_a_condition_is_not_rewritten(reset_registry):
+    """Only a read from a key is explained; a mistake in the condition is not."""
+    config = _EvenLeaf()
+    config.add_condition(name="typo", condition=lambda c: c.widht == 48)
+
+    with pytest.raises(AttributeError, match="widht") as raised:
+        config.validate_conditions()
+
+    assert not isinstance(raised.value, UnresolvedDependencyException)
 
 
 def test_an_invalid_default_invalidates_the_ancestors_default(reset_registry):

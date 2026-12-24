@@ -38,6 +38,7 @@ __all__ = [
     "ValidationResult",
     "ValidationFailureException",
     "UnsupportedFieldTypeException",
+    "UnresolvedDependencyException",
     "UnresolvedKeyTypeException",
     "UnserializableRuntimeException",
     "VariantKeyCollisionException",
@@ -93,6 +94,25 @@ class NotRegisteredException(Exception):
             if reason is not None
             else f"Could not find key {registration_key}. Did you register it?"
             f"{_suggestion_block(suggestions)}"
+        )
+
+
+class UnresolvedDependencyException(AttributeError):
+    """A condition read a parameter of a dependency that is still a key."""
+
+    def __init__(
+        self,
+        condition_name: str,
+        source: str,
+        attribute: Optional[str],
+        registration_key: "RegistrationKey",
+    ):
+        super().__init__(
+            f"Condition {condition_name} of {source} reads '{attribute}' from the key "
+            f"{registration_key}, which is not resolved. During resolution, a "
+            f"condition can read the parameters of the direct dependencies of its "
+            f"configuration, but not those of their dependencies. Declare the "
+            f"condition on the configuration that holds this key."
         )
 
 

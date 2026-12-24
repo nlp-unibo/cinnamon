@@ -272,7 +272,10 @@ The name of the method is the name of the condition, and its docstring is the
 description. ``Registry.build`` evaluates the condition on the default values and on
 every combination of variants, and rejects here the combination of 100 and 8. A
 dependency is a ``Configuration`` at that point, so a condition can read its
-parameters, as in ``self.model.hidden_size``.
+parameters, as in ``self.model.hidden_size``. Only direct dependencies are resolved: a
+condition that reads a dependency of a dependency, as in
+``self.model.encoder.hidden_size``, raises ``UnresolvedDependencyException``. Declare it
+on the configuration that holds the key, here the one of ``model``.
 
 Every instance holds the conditions of its class and of its parents. A subclass
 replaces one by defining a method of the same name, which remains a condition even
