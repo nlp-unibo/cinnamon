@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Declare a configuration once, reuse it in every project | cinnamon</title>
+<meta name="description" content="Cinnamon is a Python library for the configurations of machine learning experiments. Other projects reuse a configuration by its key, and invalid combinations are rejected before anything runs.">
+<meta name="author" content="Federico Ruggeri">
+<meta name="color-scheme" content="light">
+<link rel="canonical" href="https://nlp.unibo.it/cinnamon/blog/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Declare a configuration once, reuse it in every project">
+<meta property="og:description" content="Cinnamon is a Python library for the configurations of machine learning experiments. Other projects reuse a configuration by its key, and invalid combinations are rejected before anything runs.">
+<meta property="og:url" content="https://nlp.unibo.it/cinnamon/blog/">
+<!-- The one absolute address of the page: link previews ignore relative images. -->
+<meta property="og:image" content="https://nlp.unibo.it/cinnamon/blog/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="627">
+<meta property="og:image:alt" content="One configuration, reused by two projects. Each project has three valid runs and three rejected ones.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../_static/favicon.svg">
+<style>
+@font-face { font-family: Nunito; src: url(fonts/nunito-latin-wght-normal.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 800; font-display: swap; }
+
+:root {
+    --ink: #17120f;
+    --soft: #5a504a;
+    --rule: #d9d4d0;
+    --amber: #ffb52e;
+    --tint: #fff1d2;
+    --link: #92441f;
+    --code: #f6f5f4;
+    --valid: #12804a;
+    --invalid: #cc1f2d;
+    --new: #2447d6;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: var(--ink); font: 400 1.125rem/1.6 Nunito, system-ui, sans-serif; }
+a { color: var(--link); text-underline-offset: 0.18em; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+code, pre { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.86em; font-variant-ligatures: none; }
+
+.wrap { max-width: 71rem; margin: 0 auto; padding: 0 1.5rem; }
+.bar { display: flex; align-items: center; gap: 1.5rem; padding-block: 1.25rem; }
+.bar a:first-child { margin-right: auto; line-height: 0; }
+.bar img { height: 2.1rem; }
+
+.head { padding-block: 2.5rem 2.75rem; }
+h1 { max-width: 15em; margin: 0 0 1.25rem; font-size: clamp(2.4rem, 6vw, 4.25rem); font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance; }
+.lead { max-width: 36em; margin: 0; font-size: 1.3rem; line-height: 1.5; }
+.byline { margin: 1.25rem 0 0; color: var(--soft); font-size: 1rem; }
+
+.story { display: grid; grid-template-columns: 19rem minmax(0, 1fr); gap: 2.5rem; align-items: center; }
+.stage { margin: 0; }
+.view { position: relative; aspect-ratio: 1080 / 950; overflow: hidden; }
+.stage img { width: 100%; }
+.stage figcaption { display: flex; align-items: center; gap: 1.1rem; margin-top: 0.9rem; line-height: 1.4; color: var(--soft); font-size: 0.95rem; }
+
+.steps { margin: 0; padding: 0; list-style: none; }
+.steps button { position: relative; display: block; width: 100%; padding: 0.7rem 0.8rem 0.7rem 1.15rem; border: 0; border-radius: 0 0.6rem 0.6rem 0; background: none; color: var(--soft); font: inherit; text-align: left; cursor: pointer; }
+.steps button::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--rule); }
+.steps li + li { margin-top: 0.6rem; }
+.steps [aria-current="step"] { background: var(--tint); color: var(--ink); }
+.steps [aria-current="step"]::before { background: var(--ink); }
+.steps strong { display: block; font-size: 1.15rem; font-weight: 800; line-height: 1.3; }
+.steps span { display: block; margin-top: 0.15rem; font-size: 1rem; line-height: 1.45; }
+.play { flex: none; min-width: 7.4rem; padding: 0.45rem 1.1rem; border: 2px solid var(--ink); border-radius: 2rem; background: none; color: var(--ink); font: 700 1rem/1.4 Nunito, sans-serif; cursor: pointer; }
+.play:hover { background: var(--ink); color: #fff; }
+.steps[hidden] ~ .play, .play[hidden] { display: none; }
+
+article { max-width: 45rem; padding-block: 3.5rem 5rem; }
+h2 { margin: 3rem 0 0.75rem; font-size: 1.75rem; font-weight: 800; line-height: 1.2; letter-spacing: -0.012em; }
+article p { margin: 0 0 1rem; }
+pre { width: min(56rem, 100vw - 3rem); margin: 1.25rem 0 1.75rem; padding: 1.2rem 1.4rem; overflow-x: auto; border: 1px solid var(--rule); border-radius: 0.6rem; background: var(--code); font-size: 0.97rem; line-height: 1.65; }
+pre code { font-size: 1em; }
+pre[data-file]::before, pre[data-output]::before { content: attr(data-file); display: block; margin-bottom: 0.8rem; color: var(--soft); font: 700 0.95rem/1.4 Nunito, sans-serif; }
+pre[data-output]::before { content: "Output of " attr(data-output); }
+/* The classes that Pygments gives to Python code, and the two kinds of output lines. */
+.k, .kn, .ow { color: #8a1f9b; font-weight: 600; }
+.nd, .nc { color: #1c49c2; font-weight: 600; }
+.nb { color: #1c49c2; }
+.s1, .s2, .sa { color: #0f6b3c; }
+.mi, .mf, .kc { color: #b03a00; font-weight: 600; }
+.good { color: var(--valid); font-weight: 700; }
+.bad { color: var(--invalid); font-weight: 700; }
+.next { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.75rem; margin-top: 1.25rem; font-weight: 700; }
+.next a:first-child { padding: 0.7rem 1.5rem; border-radius: 2rem; background: var(--amber); color: var(--ink); text-decoration: none; }
+.next a:first-child:hover { background: #ffc65c; }
+
+@media (max-width: 56rem) {
+    .story { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+    .bar { gap: 1rem; font-size: 1rem; }
+    .bar img { height: 1.7rem; }
+    pre { padding: 1rem; font-size: 0.84rem; }
+    .stage { order: -1; margin-inline: -0.75rem; }
+    .stage figcaption { padding-inline: 0.75rem; }
+}
+
+/* The stage is 1080 pixels wide, and the script scales it to the page. Nothing on it moves:
+   its elements fade in and out in place. Amber marks what comes from the shared configuration. */
+.scene { position: absolute; left: 0; top: 0; width: 1080px; height: 950px; transform-origin: 0 0; font: 700 30px/1 Nunito, sans-serif; }
+.scene div { position: absolute; white-space: nowrap; opacity: 0; transition: opacity 0.6s; }
+.scene div.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .scene div { transition: none; } }
+.box { border: 3px solid var(--ink); border-radius: 22px; background: #fff; }
+.project { font-size: 38px; font-weight: 800; letter-spacing: -0.01em; }
+.key, .chip { display: grid; place-content: center; border: 3px solid var(--ink); font-family: "JetBrains Mono", monospace; font-variant-ligatures: none; }
+.key { border-radius: 26px; background: var(--amber); font-size: 23px; font-weight: 700; }
+.key.empty { border-style: dashed; background: #fff; color: var(--soft); }
+.chip { border-radius: 12px; background: var(--amber); font-size: 28px; }
+.chip.other { background: var(--tint); }
+.name { font: 500 28px/1 "JetBrains Mono", monospace; }
+.condition { border-radius: 12px; background: var(--tint); }
+.condition.active { background: var(--amber); }
+/* A ring marks what is new on a slide, and where it comes from. */
+.ring { border: 6px solid var(--new); border-radius: 20px; }
+.ring.round { border-radius: 38px; }
+.new { color: var(--new); font-weight: 800; }
+.count { font-size: 34px; font-weight: 800; }
+.wire { background: var(--ink); }
+.cell { border: 3px solid var(--ink); border-radius: 14px; background: var(--tint); }
+.mark { display: grid; place-content: center; inset: -3px; border: 3px solid var(--valid); border-radius: 14px; background: var(--valid); }
+.mark.no { border-color: var(--invalid); background: #fff; }
+.mark svg { width: 48px; height: 48px; fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.mark.no svg { stroke: var(--invalid); }
+
+/* The film shows the steps and the stage alone, on 1920 by 1080 pixels, and an end card. */
+.end { position: absolute; inset: 0; background: #fff; text-align: center; opacity: 0; }
+.end.on { opacity: 1; }
+.filming, .filming body { overflow: hidden; }
+.filming .story { position: fixed; z-index: 1; inset: 0; max-width: none; padding: 0 60px 0 70px; grid-template-columns: 640px 1080px; gap: 70px; background: #fff; }
+.filming .steps button { padding: 20px 24px 20px 34px; }
+.filming .steps button::before { width: 9px; }
+.filming .steps li + li { margin-top: 18px; }
+.filming .steps strong { font-size: 40px; }
+.filming .steps span { margin-top: 6px; font-size: 27px; line-height: 1.35; }
+.filming figcaption { display: none; }
+.filming .scene div { transition: none; }
+</style>
+</head>
+<body>
+<header class="wrap bar">
+    <a href="../index.html"><img src="../_static/logo.svg" alt="cinnamon"></a>
+    <a href="../index.html">Documentation</a>
+    <a href="https://github.com/nlp-unibo/cinnamon">GitHub</a>
+</header>
+
+<main>
+<div class="wrap head">
+    <h1>Declare a configuration once, reuse it in every project</h1>
+    <p class="lead">Projects often copy the settings of another project, and lose the rules behind them. Cinnamon is a Python library that lets projects share configurations. A configuration describes a model, a data loader, or any other Python class. Another project names its key, and the alternative values and conditions follow. Every invalid combination is rejected before anything runs.</p>
+    <p class="byline">Federico Ruggeri, December 2026</p>
+</div>
+
+<div class="wrap story">
+    <ol class="steps">
+        <li><button type="button"><strong>Declare a configuration once</strong><span>Here, a model: default values, alternatives, and a condition between them.</span></button></li>
+        <li><button type="button"><strong>Reuse it by its key</strong><span>Two projects name the key of the configuration. Each one adds only its own values.</span></button></li>
+        <li><button type="button"><strong>Get every combination</strong><span>The alternatives come with the key, so each project has four runs.</span></button></li>
+        <li><button type="button"><strong>Check before running</strong><span>The condition comes too. 6 heads do not divide a hidden size of 64, so two runs are rejected.</span></button></li>
+        <li><button type="button"><strong>Change it in one place</strong><span>The configuration gains a value, and both projects follow without an edit.</span></button></li>
+    </ol>
+    <figure class="stage">
+        <div class="view"><div class="scene" role="img" aria-label="The project showcase declares one configuration, which describes a model. The projects study and ablation name its key, and each one obtains four combinations. The two combinations with 6 heads are rejected in both projects. The configuration then gains a third dropout value, and both projects obtain it."></div></div>
+        <noscript><style>.view { display: none; }</style><img src="../_static/figures/reuse-light.svg" alt="Four models lead to four tasks. The two models with 6 heads and their tasks are rejected."></noscript>
+        <figcaption><button type="button" class="play" hidden>Play</button><span>The code of <code>study</code> is below. <code>ablation</code> is a second project like it.</span></figcaption>
+    </figure>
+</div>
+
+<div class="wrap">
+<article>
+    <h2>The rules travel with the key</h2>
+    <p>In the example, a project named <code>showcase</code> offers a model, and a project named <code>study</code> trains it. The alternative values and the condition belong to <code>showcase</code>. This is all that <code>study</code> writes:</p>
+<pre data-file="study/configurations/tasks.py"><code><span class="kn">from</span><span class="w"> </span><span class="nn">cinnamon</span><span class="w"> </span><span class="kn">import</span> <span class="n">Configuration</span><span class="p">,</span> <span class="n">Param</span><span class="p">,</span> <span class="n">RegistrationKey</span><span class="p">,</span> <span class="n">register_class</span>
+
+
+<span class="nd">@register_class</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"task"</span><span class="p">,</span>
+    <span class="n">namespace</span><span class="o">=</span><span class="s2">"study"</span><span class="p">,</span>
+    <span class="n">component</span><span class="o">=</span><span class="s2">"showcase.components.Task"</span><span class="p">,</span>
+    <span class="n">build_dependencies</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">run_method</span><span class="o">=</span><span class="s2">"run"</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TaskConfig</span><span class="p">(</span><span class="n">Configuration</span><span class="p">):</span>
+    <span class="n">loader</span><span class="p">:</span> <span class="n">RegistrationKey</span> <span class="o">=</span> <span class="n">Param</span><span class="p">(</span><span class="n">RegistrationKey</span><span class="p">(</span><span class="s2">"loader"</span><span class="p">,</span> <span class="n">namespace</span><span class="o">=</span><span class="s2">"showcase"</span><span class="p">))</span>
+    <span class="n">model</span><span class="p">:</span> <span class="n">RegistrationKey</span> <span class="o">=</span> <span class="n">Param</span><span class="p">(</span><span class="n">RegistrationKey</span><span class="p">(</span><span class="s2">"model"</span><span class="p">,</span> <span class="n">namespace</span><span class="o">=</span><span class="s2">"showcase"</span><span class="p">))</span>
+    <span class="n">epochs</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Param</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Training epochs"</span><span class="p">)</span>
+</code></pre>
+    <p>The study declares no alternative values, and still obtains one task per model. When <code>showcase</code> adds a value or a condition, the tasks follow, and this file does not change.</p>
+
+    <h2>One call checks them all</h2>
+<pre data-file="run_study.py"><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">cinnamon</span><span class="w"> </span><span class="kn">import</span> <span class="n">Registry</span>
+
+<span class="n">root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span>
+<span class="n">valid</span><span class="p">,</span> <span class="n">invalid</span> <span class="o">=</span> <span class="n">Registry</span><span class="o">.</span><span class="n">build</span><span class="p">(</span>
+    <span class="n">directory</span><span class="o">=</span><span class="n">root</span> <span class="o">/</span> <span class="s2">"study"</span><span class="p">,</span> <span class="n">external_directories</span><span class="o">=</span><span class="p">[</span><span class="n">root</span> <span class="o">/</span> <span class="s2">"showcase"</span><span class="p">]</span>
+<span class="p">)</span>
+
+<span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">invalid</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">str</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"rejected:"</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">Registry</span><span class="o">.</span><span class="n">retrieve_keys</span><span class="p">(</span><span class="n">names</span><span class="o">=</span><span class="s2">"task"</span><span class="p">),</span> <span class="n">key</span><span class="o">=</span><span class="nb">str</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"running: "</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+    <span class="n">Registry</span><span class="o">.</span><span class="n">from_key</span><span class="p">(</span><span class="n">key</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+</code></pre>
+    <p>The script prints:</p>
+<pre data-output="run_study.py"><code><span class="bad">rejected:</span> name=model--tags=[&#x27;dropout=0.3&#x27;, &#x27;num_heads=6&#x27;]--namespace=showcase
+<span class="bad">rejected:</span> name=model--tags=[&#x27;num_heads=6&#x27;]--namespace=showcase
+<span class="bad">rejected:</span> name=task--tags=[&#x27;model.dropout=0.3&#x27;, &#x27;model.num_heads=6&#x27;]--namespace=study
+<span class="bad">rejected:</span> name=task--tags=[&#x27;model.num_heads=6&#x27;]--namespace=study
+<span class="good">running:</span>  name=task--namespace=study
+5 epochs, dropout=0.1
+<span class="good">running:</span>  name=task--tags=[&#x27;model.dropout=0.3&#x27;]--namespace=study
+5 epochs, dropout=0.3
+</code></pre>
+    <p>Each rejected key also stores its reason, here <code>Condition heads_divide_hidden failed!</code>. The model and the task are plain Python classes that do not import cinnamon, so they also work without it.</p>
+
+    <h2>If you use Hydra, Gin, or Fiddle</h2>
+    <p>These libraries also catch a misspelled parameter early. For a condition between two parameters, you write a validation hook. The difference shows in a sweep with one invalid value. With a hook, Hydra completes the first run and then detects the error. Fiddle stops before the first run. Cinnamon rejects the invalid combination and runs the valid one.</p>
+    <p>The <a href="../comparison.html">comparison page</a> has the measurements, also for jsonargparse and Confection, and says when another library is the better choice.</p>
+
+    <h2>What it leaves to other tools</h2>
+    <p>Cinnamon does not launch runs in parallel, track experiments, or override values from the command line. It also derives every combination, including those you never run, so a grid with many parameters takes time to check. The documentation lists all the <a href="../concepts/limitations.html">limitations</a>.</p>
+
+    <h2>Try it</h2>
+<pre><code>pip install cinnamon-core</code></pre>
+    <p class="next"><a href="../quickstart.html">Build this example</a><a href="https://github.com/nlp-unibo/cinnamon">View the source on GitHub</a></p>
+</article>
+</div>
+</main>
+
+<script>
+// The story is a few slides. Each element is on the slides from `from` up to `to`, and
+// fades in and out where it stands. docsrc/figures/film.py joins the slides into a video.
+const FILM = new URLSearchParams(location.search).has("film");
+const LAST = 5;
+const scene = document.querySelector(".scene");
+const parts = [];
+
+function add(parent, kind, [x, y, width, height], content = "", from = 0, to = Infinity) {
+    const node = document.createElement("div");
+    node.className = kind;
+    Object.entries({ left: x, top: y, width, height }).forEach(([side, value]) => {
+        if (value !== undefined) node.style[side] = `${value}px`;
+    });
+    node.innerHTML = content;
+    parent.append(node);
+    parts.push([node, from, to]);
+    return node;
+}
+
+const KEY = "name=model--namespace=showcase";
+const TICK = '<svg viewBox="0 0 48 48"><path d="M10 25L20 35L38 14"/></svg>';
+const CROSS = '<svg viewBox="0 0 48 48"><path d="M12 12L36 36M36 12L12 36"/></svg>';
+
+// Slide 0: a configuration, and two projects that need one.
+const model = add(scene, "box", [160, 10, 760, 366]);
+add(model, "project", [29, 25], "showcase");
+add(model, "key", [287, 19, 444, 52], KEY);
+[["hidden_size", [64]], ["num_heads", [8, 6]], ["dropout", [0.1, 0.3, 0.5]]].forEach(([name, values], row) => {
+    const y = 100 + row * 62;
+    add(model, "name", [29, y + 11], name);
+    values.forEach((value, i) => add(model, i ? "chip other" : "chip", [287 + i * 126, y, 108, 50], value, value === 0.5 ? 4 : 0));
+});
+add(model, "condition", [17, 292, 720, 54]);
+[3, 5].forEach((slide) => {
+    add(model, "condition active", [17, 292, 720, 54], "", slide, slide + 1);
+    add(model, "ring", [6, 281, 742, 76], "", slide, slide + 1);
+});
+add(model, "ring round", [276, 8, 466, 74], "", 1, 2);
+add(model, "ring", [402, 151, 130, 134], "", 2, 3);
+add(model, "ring", [528, 213, 130, 72], "", 4, 5);
+add(model, "new", [672, 234], "new", 4);
+add(model, "", [29, 304], "Condition: num_heads divides hidden_size");
+
+[["study", "epochs=5", 40], ["ablation", "epochs=20", 550]].forEach(([project, own, x]) => {
+    const panel = add(scene, "box", [x, 486, 490, 460]);
+    add(panel, "project", [21, 21], project);
+    add(panel, "name", [463 - own.length * 16.8, 26], own);
+    add(panel, "key empty", [20, 73, 444, 52], "model?", 0, 1);
+    // Slide 1: the projects name the key.
+    add(scene, "wire", [x + 242, 375, 6, 112], "", 1);
+    add(panel, "key", [20, 73, 444, 52], KEY, 1);
+    // Slide 2: every combination. Slide 4: one more dropout value.
+    add(panel, "", [21, 154], "dropout", 2);
+    [8, 6].forEach((heads, row) => add(panel, "", [21, 222 + row * 94], `${heads} heads`, 2));
+    [0.1, 0.3, 0.5].forEach((dropout, column) => {
+        const left = 142 + column * 110, born = column < 2 ? 2 : 4;
+        add(panel, "name", [left + 19, 155], dropout, born);
+        [CROSS, TICK].forEach((mark, valid) => {
+            const cell = add(panel, "cell", [left, valid ? 196 : 290, 88, 82], "", born);
+            // Slides 3 and 5: the condition decides on each combination.
+            add(cell, valid ? "mark" : "mark no", [], mark, born + 1);
+        });
+    });
+    add(panel, "ring round", [9, 62, 466, 74], "", 1, 2);
+    add(panel, "ring", [4, 138, 352, 250], "", 2, 3);
+    add(panel, "ring", [349, 138, 114, 250], "", 4);
+    [["4 runs", 2, 3], ["2 valid, 2 rejected", 3, 4], ["6 runs", 4, 5], ["3 valid, 3 rejected", 5]].forEach(
+        ([text, from, to]) => add(panel, "count", [21, 405], text, from, to));
+});
+
+if (FILM) {
+    document.documentElement.classList.add("filming");
+    add(document.querySelector(".story"), "end", [], `<img src="../_static/logo.svg" style="width: 860px; margin-top: 270px">
+        <p style="margin: 80px 0 50px; font-size: 60px; font-weight: 800; letter-spacing: -0.02em">Declare a configuration once, reuse it in every project</p>
+        <code style="font-size: 44px">pip install cinnamon-core</code>`, LAST + 1);
+}
+const view = document.querySelector(".view");
+new ResizeObserver(() => { scene.style.transform = `scale(${view.clientWidth / 1080})`; }).observe(view);
+
+// Controls. The last step has two slides.
+const play = document.querySelector(".play");
+const steps = [...document.querySelectorAll(".steps button")];
+let slide, timer;
+
+function show(next) {
+    slide = next;
+    parts.forEach(([node, from, to]) => node.classList.toggle("on", from <= slide && slide < to));
+    steps.forEach((step, i) => step.setAttribute("aria-current", i === Math.min(slide, steps.length - 1) ? "step" : "false"));
+    if (slide >= LAST) stop();
+}
+function stop() {
+    clearInterval(timer);
+    timer = undefined;
+    play.textContent = slide >= LAST ? "Play again" : "Play";
+}
+function start() {
+    timer = setInterval(() => show(slide + 1), 4000);
+    play.textContent = "Pause";
+}
+steps.forEach((step, i) => step.addEventListener("click", () => {
+    show(i === steps.length - 1 ? LAST : i);
+    stop();
+}));
+play.addEventListener("click", () => {
+    if (timer) return stop();
+    if (slide >= LAST) show(0);
+    start();
+});
+play.hidden = false;
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+show(calm ? LAST : 0);
+if (!calm && !FILM) {
+    stop();
+    new IntersectionObserver((entries, observer) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        if (!timer && slide === 0) start();
+    }, { threshold: 0.5 }).observe(view);
+}
+</script>
+</body>
+</html>

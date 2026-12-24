@@ -13,6 +13,7 @@ documentation uses, and whether its code is even syntactically Python.
 """
 
 import ast
+import html
 import importlib
 import inspect
 import re
@@ -331,9 +332,9 @@ def test_redirect_stubs_are_copied_into_the_build():
     """
     conf = (DOCS / "conf.py").read_text()
 
-    assert 'html_extra_path = ["_redirects"]' in conf, (
-        "conf.py no longer copies _redirects/ into the build; every retired URL "
-        "in that directory is now a 404"
+    assert 'html_extra_path = ["_redirects", "_extra"]' in conf, (
+        "conf.py no longer copies _redirects/ and _extra/ into the build; every "
+        "retired URL and the blog page are now a 404"
     )
 
 
@@ -448,6 +449,51 @@ def test_the_readme_images_exist():
     assert [image for image in images if not (ROOT / image).is_file()] == []
 
 
+BLOG = DOCS / "_extra" / "blog" / "index.html"
+
+
+def test_the_blog_page_shows_the_shipped_example_and_its_output():
+    """The page is plain HTML, so it copies the files instead of including them."""
+    blocks = re.findall(
+        r'<pre data-(file|output)="([^"]+)"><code>(.*?)</code>',
+        BLOG.read_text(),
+        flags=re.DOTALL,
+    )
+    assert len(blocks) == 3
+
+    for kind, name, block in blocks:
+        path = ROOT / "examples" / name
+        if kind == "file":
+            expected = path.read_text()
+        else:
+            expected = subprocess.run(
+                [sys.executable, str(path)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=True,
+            ).stdout
+        text = re.sub(r"<[^>]+>", "", block)  # without the markup of the colours
+        assert html.unescape(text) == expected, name
+
+
+def test_the_blog_page_links_to_files_that_exist():
+    """Sphinx copies the page verbatim, so it does not check these links."""
+    links = re.findall(r'(?:href|src|srcset)="([^":]+)"', BLOG.read_text())
+    assert links
+
+    missing = []
+    for link in links:
+        built = (Path("blog") / link).as_posix().replace("blog/../", "")
+        source = DOCS / (built.removesuffix(".html") + ".rst")
+        extra = DOCS / "_extra" / built
+        if not any(path.is_file() for path in (source, extra, DOCS / built)):
+            missing.append(link)
+    assert missing == []
+
+    assert (BLOG.parent / "preview.png").is_file()
+
+
 #: Links from the README into the documentation site. The README is rendered by
 #: GitHub, outside the site, so these have to be absolute -- the ``:doc:`` rule
 #: that applies inside ``docsrc`` cannot help here.
@@ -470,8 +516,8 @@ def test_readme_links_into_the_docs_point_at_pages_that_exist():
         if not target:  # the site root, which is index.rst
             continue
         source = DOCS / target.replace(".html", ".rst")
-        redirect = REDIRECTS / target
-        if not source.exists() and not redirect.exists():
+        copied = (REDIRECTS / target, DOCS / "_extra" / target)
+        if not source.exists() and not any(path.exists() for path in copied):
             missing.append(target)
 
     assert not missing, (
