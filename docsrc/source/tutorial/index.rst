@@ -31,12 +31,15 @@ Page                                  Introduces
 :doc:`project_layout`                 the real directory layout and the CLI
 ====================================  ==================================================
 
-.. mermaid::
+.. container:: figure
 
-    flowchart LR
-        A["1. Configuration"] --> B["2. Registration"] --> C["3. Variants"]
-        C --> D["4. Dependencies"] --> E["5. Collections"] --> F["6. Conditions"]
-        F --> G["7. A real project"]
+    .. image:: /_static/figures/tutorial-light.svg
+        :class: only-light
+        :alt: The seven steps: configuration, registration, variants, dependencies, collections, conditions, and a real project. The first six use one file each, and the last one uses a folder.
+
+    .. image:: /_static/figures/tutorial-dark.svg
+        :class: only-dark
+        :alt: The seven steps: configuration, registration, variants, dependencies, collections, conditions, and a real project. The first six use one file each, and the last one uses a folder.
 
 Steps 1 to 6 keep everything in a single file. They call ``Registry.register_configuration`` and
 name components with ``f"{__name__}.ClassName"``. A project instead uses the folders and the

@@ -8,18 +8,15 @@ This section describes a complete machine learning pipeline, which performs bina
 Data loading, preprocessing, classification, and evaluation are separate components, each with
 its own configuration.
 
-.. mermaid::
+.. container:: figure
 
-    flowchart LR
-        L["IMDBLoader<br/>data_loader[imdb]"]
-        T["TfIdfProcessor<br/>processor[tf-idf]"]
-        E["LabelProcessor<br/>processor[label]"]
-        M["SVCModel<br/>model[svc]"]
-        B["SVCBenchmark<br/>benchmark[svc]"]
-        B --> L
-        B --> T
-        B --> E
-        B --> M
+    .. image:: /_static/figures/pipeline-light.svg
+        :class: only-light
+        :alt: SVCBenchmark depends on IMDBLoader, TfIdfProcessor, LabelProcessor, and SVCModel.
+
+    .. image:: /_static/figures/pipeline-dark.svg
+        :class: only-dark
+        :alt: SVCBenchmark depends on IMDBLoader, TfIdfProcessor, LabelProcessor, and SVCModel.
 
 The benchmark depends on the four other components and constructs them in its ``run`` method.
 Run it from the root of the repository:

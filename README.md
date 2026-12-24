@@ -33,6 +33,14 @@ derives every combination and rejects each invalid one with a reason, before run
 **Reuse configurations across projects.** A registration key identifies each configuration. Another
 project uses the configuration by naming its key, and the alternative values and conditions follow.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/figures/reuse-dark.svg">
+  <img src="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/figures/reuse-light.svg" alt="Four models of the showcase project, one per combination of dropout and num_heads, each lead to one task of the study project. The two models with 6 heads and their tasks are rejected.">
+</picture>
+
+The project `study` names the key of one model of the project `showcase`. It obtains one task per
+combination of the values that `showcase` declares, and the invalid combinations are rejected.
+
 ## Installation
 
 Cinnamon requires Python 3.10 or later.

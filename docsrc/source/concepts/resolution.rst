@@ -16,15 +16,18 @@ constructing any component. ``Registry.build`` loads a project and resolves it:
         external_directories=[Path('showcase')],
     )
 
-.. mermaid::
+.. container:: figure
 
-    flowchart LR
-        E["load<br/>registrations"] --> D["derive<br/>combinations"] --> C["check<br/>each one"]
-        C --> V["valid keys"]
-        C -.-> I["invalid keys,<br/>with reasons"]
+    .. image:: /_static/figures/resolution-light.svg
+        :class: only-light
+        :alt: Resolution loads 3 registrations, derives 9 combinations, and checks each of them. The result is 5 valid keys and 4 invalid keys, each with its reason.
+
+    .. image:: /_static/figures/resolution-dark.svg
+        :class: only-dark
+        :alt: Resolution loads 3 registrations, derives 9 combinations, and checks each of them. The result is 5 valid keys and 4 invalid keys, each with its reason.
 
 Each dependency is resolved before the configurations that use it. The result does not depend
-on the order of registration.
+on the order of registration. The counts in the figure are those of the :doc:`../quickstart`.
 
 =============================================
 Derived keys

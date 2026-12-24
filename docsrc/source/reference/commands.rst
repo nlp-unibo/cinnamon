@@ -5,17 +5,15 @@ Commands
 
 Cinnamon provides four commands that check, resolve, and run a project without Python code.
 
-.. mermaid::
+.. container:: figure
 
-    flowchart LR
-        P["your project<br/>configurations/ and components"]
-        C["cmn-check<br/>report errors"]
-        B["cmn-build<br/>write the resolved key list"]
-        R["cmn-run<br/>pick keys and run them"]
-        G["cmn-generate<br/>write a script that runs them"]
-        P --> C --> B
-        B --> R
-        B --> G
+    .. image:: /_static/figures/commands-light.svg
+        :class: only-light
+        :alt: A project goes through cmn-check, then cmn-build, and then either cmn-run or cmn-generate.
+
+    .. image:: /_static/figures/commands-dark.svg
+        :class: only-dark
+        :alt: A project goes through cmn-check, then cmn-build, and then either cmn-run or cmn-generate.
 
 Run ``cmn-check`` first. It reports whether a project resolves, and it imports a component
 only to confirm an error found in its source.

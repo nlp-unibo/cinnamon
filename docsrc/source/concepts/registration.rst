@@ -34,7 +34,8 @@ A key combines three parts:
     key = RegistrationKey(name='model', tags={'large'}, namespace='showcase')
 
 Two keys are equal when their three parts are equal. Since each project has its own
-namespaces, two projects can use the same name without conflict.
+namespaces, two projects can use the same name without conflict. Registering one key twice
+raises ``AlreadyRegisteredException``, which names the file and the line of both declarations.
 
 .. _registration_by_key:
 

@@ -72,8 +72,7 @@ examples = [
 docs = [
     "sphinx>=7.0",
     "sphinx-autodoc-typehints>=2.0",
-    "pydata-sphinx-theme>=0.15",
-    "sphinxcontrib-mermaid>=1.0"
+    "pydata-sphinx-theme>=0.15"
 ]
 
 [project.scripts]

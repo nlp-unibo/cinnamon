@@ -26,7 +26,10 @@ Setting up
     pip install -e ".[cli,dev]"
 
 Optional extras: ``examples`` (pandas, scikit-learn) to run ``examples/``, and
-``docs`` (Sphinx, the theme, mermaid) to build this site.
+``docs`` (Sphinx and the theme) to build this site.
+
+The figures of this site are drawn by ``docsrc/figures/render.py``. To change one, edit the
+script, run it, and commit the images that it writes.
 
 =============================================
 Running the checks

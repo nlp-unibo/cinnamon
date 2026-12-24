@@ -7,16 +7,15 @@ Cinnamon separates what an experiment can be configured with from how it behaves
 **component** is a Python class that implements behavior, such as a model. A
 **configuration** declares the parameters that the constructor of a component receives.
 
-.. mermaid::
+.. container:: figure
 
-    flowchart LR
-        C["configuration<br/>parameters, variants, conditions"]
-        R["registry<br/>one entry per registration key"]
-        V["resolution<br/>derive and check every combination"]
-        O["component<br/>constructed from a valid key"]
-        C -- "registration" --> R
-        R -- "dependencies" --> V
-        V -- "construction" --> O
+    .. image:: /_static/figures/concepts-light.svg
+        :class: only-light
+        :alt: A configuration declares the values, the registry stores it under a key, resolution checks the combinations, and a component is constructed from a valid key.
+
+    .. image:: /_static/figures/concepts-dark.svg
+        :class: only-dark
+        :alt: A configuration declares the values, the registry stores it under a key, resolution checks the combinations, and a component is constructed from a valid key.
 
 The pages follow the order in which a project uses these concepts, and each page assumes
 the previous ones.

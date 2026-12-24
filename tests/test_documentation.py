@@ -438,6 +438,16 @@ def test_the_quickstart_page_shows_the_output_of_the_example():
     assert result.stdout in page
 
 
+def test_the_readme_images_exist():
+    """The README is also shown on PyPI, so it links its images by absolute URL."""
+    images = re.findall(
+        r"raw\.githubusercontent\.com/nlp-unibo/cinnamon/main/([^\"\s)]+)",
+        README.read_text(),
+    )
+    assert images
+    assert [image for image in images if not (ROOT / image).is_file()] == []
+
+
 #: Links from the README into the documentation site. The README is rendered by
 #: GitHub, outside the site, so these have to be absolute -- the ``:doc:`` rule
 #: that applies inside ``docsrc`` cannot help here.

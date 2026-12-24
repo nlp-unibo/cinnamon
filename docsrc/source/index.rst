@@ -46,27 +46,15 @@ A second project, named ``study``, uses the model in a task of its own by naming
 The study declares no alternative values. Still, cinnamon derives one task for each of the
 four models, and rejects the two tasks whose model has 6 heads, since 6 does not divide 64:
 
-.. mermaid::
+.. container:: figure
 
-    flowchart LR
-        subgraph showcase
-            M1["model"]
-            M2["model<br/>dropout=0.3"]
-            M3["model<br/>num_heads=6"]
-            M4["model<br/>dropout=0.3, num_heads=6"]
-        end
-        subgraph study
-            T1["task"]
-            T2["task<br/>model.dropout=0.3"]
-            T3["task<br/>model.num_heads=6"]
-            T4["task<br/>model.dropout=0.3,<br/>model.num_heads=6"]
-        end
-        M1 --> T1
-        M2 --> T2
-        M3 -.-> T3
-        M4 -.-> T4
-        classDef rejected stroke-dasharray: 5 5,stroke:#c0392b,color:#c0392b
-        class M3,M4,T3,T4 rejected
+    .. image:: /_static/figures/reuse-light.svg
+        :class: only-light
+        :alt: Four models of the showcase project, one per combination of dropout and num_heads, each lead to one task of the study project. The two models with 6 heads and their tasks are rejected.
+
+    .. image:: /_static/figures/reuse-dark.svg
+        :class: only-dark
+        :alt: Four models of the showcase project, one per combination of dropout and num_heads, each lead to one task of the study project. The two models with 6 heads and their tasks are rejected.
 
 The complete example is in the `examples folder
 <https://github.com/nlp-unibo/cinnamon/tree/main/examples>`_ of the repository, and
