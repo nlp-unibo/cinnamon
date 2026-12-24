@@ -1256,23 +1256,66 @@ def test_register_decorator_is_inert_outside_registration(reset_registry):
     assert Registry.REGISTRATION_METHODS == {}
 
 
-def test_register_method_does_not_rebuffer_the_same_key(reset_registry):
-    """A key already buffered is left alone rather than overwritten."""
-    with Registry.REGISTRATION_CONTEXT:
+SCRIPT = """
+from cinnamon import Configuration, {decorator}
 
-        @register_method(name="dup", namespace="testing")
-        def _first():  # pragma: no cover - never invoked
-            return Configuration.default()
 
-        buffered = dict(Registry.REGISTRATION_METHODS)
+{body}
+"""
 
-        @register_method(name="dup", namespace="testing")
-        def _second():  # pragma: no cover - never invoked
-            return Configuration.default()
+CLASS_BODY = """
+@register_class(name="task", namespace="study")
+class {name}(Configuration):
+    x: str = "{name}"
+"""
 
-    assert len(Registry.REGISTRATION_METHODS) == 1
-    key = next(iter(Registry.REGISTRATION_METHODS))
-    assert Registry.REGISTRATION_METHODS[key] is buffered[key]
+METHOD_BODY = """
+class {name}(Configuration):
+    x: str = "{name}"
+
+    @classmethod
+    @register_method(name="task", namespace="study")
+    def default(cls):
+        return super().default()
+"""
+
+
+def _write_script(root, filename, decorator, body):
+    path = root / "configurations" / filename
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(SCRIPT.format(decorator=decorator, body=body))
+    return path
+
+
+@pytest.mark.parametrize(
+    ("decorator", "body"),
+    [("register_class", CLASS_BODY), ("register_method", METHOD_BODY)],
+)
+def test_two_scripts_cannot_register_the_same_key(
+    reset_registry, tmp_path, decorator, body
+):
+    """The error names both declarations, and no registration is dropped."""
+    paths = [
+        _write_script(tmp_path, f"{name}.py", decorator, body.format(name=name))
+        for name in ("First", "Second")
+    ]
+
+    with pytest.raises(AlreadyRegisteredException) as error:
+        Registry.build(directory=tmp_path)
+
+    for path in paths:
+        assert f"registered at {path.resolve()}:" in str(error.value)
+
+
+def test_one_script_cannot_register_the_same_key_twice(reset_registry, tmp_path):
+    """Two declarations in one file are a duplicate, unlike one file run twice."""
+    body = CLASS_BODY.format(name="First") + CLASS_BODY.format(name="Second")
+    path = _write_script(tmp_path, "tasks.py", "register_class", body)
+
+    with pytest.raises(AlreadyRegisteredException, match="study") as error:
+        Registry.build(directory=tmp_path)
+
+    assert str(error.value).count(f"registered at {path.resolve()}:") == 2
 
 
 def test_resolve_configuration_is_idempotent(reset_registry):

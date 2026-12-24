@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, List, Optional, Union
@@ -47,10 +48,15 @@ __all__ = [
 
 
 class AlreadyRegisteredException(Exception):
-    def __init__(self, registration_key: "RegistrationKey"):
+    def __init__(
+        self,
+        registration_key: "RegistrationKey",
+        locations: Sequence[str] = (),
+    ):
         super(AlreadyRegisteredException, self).__init__(
-            f"A configuration has already been registered with the same key!"
+            f"A configuration has already been registered with the same key! "
             f"Got: {registration_key}"
+            + "".join(f"{os.linesep}  registered at {place}" for place in locations)
         )
 
 
