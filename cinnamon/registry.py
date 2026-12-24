@@ -7,9 +7,11 @@ import functools
 import importlib.util
 import itertools
 import logging
+import os
 import pickle
 import re
 import sys
+import types
 import typing
 from collections.abc import ItemsView, Mapping
 from collections.abc import Set as AbstractSet
@@ -592,7 +594,15 @@ def json_default(value: Any) -> Any:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
-class BufferedRegistration:
+class DeclarationSite:
+    """Where a buffered registration was declared. Set by :func:`_buffer`."""
+
+    file: str
+    line: int
+    module_globals: Dict[str, Any]
+
+
+class BufferedRegistration(DeclarationSite):
     def __init__(
         self,
         func: Callable,
@@ -625,7 +635,7 @@ class BufferedRegistration:
         return getattr(owner, qual_parts[-1])()
 
 
-class BufferedClassRegistration:
+class BufferedClassRegistration(DeclarationSite):
     """A ``Configuration`` subclass buffered by :func:`register_class`.
 
     Holds the class itself, because a class decorator is handed the class. So
@@ -660,15 +670,49 @@ BuildDependencies = Union[bool, AbstractSet[str]]
 Buffered = Union[BufferedRegistration, BufferedClassRegistration]
 
 
+def _declaring_module() -> types.FrameType:
+    """The frame of the module whose execution reached this registration."""
+    frame = sys._getframe(1)
+    while frame.f_code.co_name != "<module>" and frame.f_back is not None:
+        frame = frame.f_back
+    return frame
+
+
 def _buffer(registration: Buffered) -> None:
-    """Hold a registration until ``Registry.build`` reaches its key."""
-    key = str(registration.key)
-    if (
+    """Hold a registration until ``Registry.build`` reaches its key.
+
+    A script can run twice in one build: a sibling imports it, and the loader
+    executes it. Each run has its own globals, so the same file with other
+    globals is the same declaration again, and is ignored. Any other
+    registration of a buffered key is a second declaration.
+    """
+    if not (
         hasattr(Registry, "REGISTRATION_CONTEXT")
         and Registry.REGISTRATION_CONTEXT.is_registering
-        and key not in Registry.REGISTRATION_METHODS
     ):
-        Registry.REGISTRATION_METHODS[key] = registration
+        return
+
+    module = _declaring_module()
+    registration.file = os.path.realpath(module.f_code.co_filename)
+    registration.line = module.f_lineno
+    registration.module_globals = module.f_globals
+
+    key = str(registration.key)
+    first = Registry.REGISTRATION_METHODS.setdefault(key, registration)
+    if first is registration:
+        return
+    first = cast(Buffered, first)
+    if (
+        first.file != registration.file
+        or first.module_globals is registration.module_globals
+    ):
+        raise AlreadyRegisteredException(
+            registration_key=registration.key,
+            locations=[
+                f"{first.file}:{first.line}",
+                f"{registration.file}:{registration.line}",
+            ],
+        )
 
 
 #: A registration key, or its canonical string form. Defined after the class so
@@ -1710,6 +1754,8 @@ class Registry:
                 try:
                     module = importlib.util.module_from_spec(spec=spec)
                     spec.loader.exec_module(module)
+                except AlreadyRegisteredException:
+                    raise
                 except Exception as e:
                     logger.error(f"Failed to execute module {python_script.name}. {e}")
                     raise RuntimeError(
