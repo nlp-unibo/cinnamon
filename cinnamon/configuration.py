@@ -39,6 +39,7 @@ from cinnamon.utility.dependencies import (
     dependency_shape,
 )
 from cinnamon.utility.exceptions import (
+    UnresolvedDependencyException,
     UnresolvedKeyTypeException,
     UnsupportedFieldTypeException,
     ValidationFailureException,
@@ -625,8 +626,30 @@ class Configuration(BaseModel, metaclass=ConfigurationMeta):
                     if not child_validation.passed:
                         return child_validation
 
+        return self._validate_own_conditions(strict=strict)
+
+    def _validate_own_conditions(self, strict: bool = True) -> ValidationResult:
+        """
+        Validates the conditions of this ``Configuration`` only.
+
+        Resolution calls it directly. It checks every dependency before the
+        configurations that use it, and resolves dependencies one level deep, so
+        the conditions of a dependency would see the keys of its own dependencies.
+        """
         for condition_name, condition_info in self._conditions.items():
-            if not condition_info.condition(self):
+            try:
+                passed = condition_info.condition(self)
+            except AttributeError as error:
+                if not isinstance(error.obj, cinnamon.registry.RegistrationKey):
+                    raise
+                raise UnresolvedDependencyException(
+                    condition_name=condition_name,
+                    source=self.__class__.__name__,
+                    attribute=error.name,
+                    registration_key=error.obj,
+                ) from error
+
+            if not passed:
                 validation_result = ValidationResult(
                     passed=False,
                     error_message=f"Condition {condition_name} failed!",
