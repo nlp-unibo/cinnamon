@@ -3,144 +3,127 @@
 Cinnamon
 *********************************************
 
-**Components carry the weight. Configurations describe it.**
+Cinnamon is a Python library for declaring, checking, and reusing the configurations of
+machine learning experiments.
 
-That sentence is most of cinnamon. Everything else follows from it, and the parts
-of the API that look odd at first usually make sense once it is in mind.
+A study typically compares many configurations of an experiment, such as a model with
+different dropout rates and numbers of attention heads. It may also build on the models
+and data loaders of other projects. Cinnamon addresses two needs of such a study.
 
-- A **component** is where your logic lives — a data loader, a model, an evaluation
-  pipeline. It is an ordinary Python class. cinnamon asks nothing of it: no base
-  class, no decorator, no import.
-- A **configuration** describes the parameters that component runs with. It is
-  lightweight, and there are usually many of them, because the interesting question
-  is rarely "what does this do?" but "what does it do with *these* settings?".
+**Declare and check every combination.** A configuration declares the default value, the
+range, and the alternative values of each parameter, together with the conditions between
+parameters. Cinnamon derives every combination of these values. It rejects each invalid
+one with a reason, before running any of them.
 
-The motivating case is research — running the same model over a grid of
-hyper-parameters, and being able to say afterwards exactly which combination
-produced which number. The shape generalises to anything with expensive reusable
-logic and a large space of choices.
+**Reuse configurations across projects.** Each configuration is identified by a
+registration key. Another project uses the configuration by naming its key. The
+alternative values and the conditions follow the key, so they are not declared again.
 
 ===============================================
-What that buys you
+An example
 ===============================================
 
-**Sweeps you declare rather than script.** Say a field has variants and cinnamon
-enumerates the combinations, giving each one a key derived from its values:
+A project named ``showcase`` offers a model. Its configuration declares three parameters,
+two of which have an alternative value, and one condition:
 
-.. code-block:: python
+.. literalinclude:: ../../examples/showcase/configurations/pipeline.py
+   :language: python
+   :start-at: @register_class(key=MODEL
+   :end-at: return self.hidden_size
 
-    class ClassifierConfig(Configuration):
-        learning_rate: float = Param(1e-3, variants=[1e-2, 1e-4])
-        hidden_size: int = Param(128, variants=[256])
+The model itself is a plain Python class, which does not import cinnamon:
 
-    # six configurations, each addressable as
-    #   classifier--tags=['hidden_size=256', 'learning_rate=0.01']
+.. literalinclude:: ../../examples/showcase/components.py
+   :language: python
+   :pyobject: Model
 
-Those keys are derived, not written down, and they are stable across runs and
-machines. That is what makes a result reproducible: the key *is* the description of
-the experiment.
+A second project, named ``study``, uses the model in a task of its own by naming its key:
 
-**Composition without wiring.** A configuration can depend on another by key. When
-a child has variants, the parent gains one configuration per child variant —
-sweeps compose down the graph without anyone joining them up.
+.. literalinclude:: ../../examples/study/configurations/tasks.py
+   :language: python
+   :start-at: @register_class
 
-**Mistakes caught before anything runs.** ``cmn-check`` reports unresolved keys with
-suggestions, without importing your components. ``cmn-check --deep`` imports each
-bound component and checks its ``__init__`` against the configuration's fields,
-which is the one pass that pays for the import.
+The study declares no alternative values. Still, cinnamon derives one task for each of the
+four models, and rejects the two tasks whose model has 6 heads, since 6 does not divide 64:
 
-**Nothing imported until it is needed.** A component is bound by its import path as
-a string, so building a registry never imports torch. On a project whose components
-take 650 ms to import, the registry builds in 8 ms.
+.. mermaid::
+
+    flowchart LR
+        subgraph showcase
+            M1["model"]
+            M2["model<br/>dropout=0.3"]
+            M3["model<br/>num_heads=6"]
+            M4["model<br/>dropout=0.3, num_heads=6"]
+        end
+        subgraph study
+            T1["task"]
+            T2["task<br/>model.dropout=0.3"]
+            T3["task<br/>model.num_heads=6"]
+            T4["task<br/>model.dropout=0.3,<br/>model.num_heads=6"]
+        end
+        M1 --> T1
+        M2 --> T2
+        M3 -.-> T3
+        M4 -.-> T4
+        classDef rejected stroke-dasharray: 5 5,stroke:#c0392b,color:#c0392b
+        class M3,M4,T3,T4 rejected
+
+The complete example is in the `examples folder
+<https://github.com/nlp-unibo/cinnamon/tree/main/examples>`_ of the repository, and
+:doc:`quickstart` builds it step by step.
 
 ===============================================
 Install
 ===============================================
+
+Cinnamon requires Python 3.10 or later:
 
 .. code-block:: bash
 
     pip install cinnamon-core
 
 .. note::
-    The distribution is ``cinnamon-core``; the import package is ``cinnamon``.
-    You install ``cinnamon-core`` and then write ``import cinnamon``.
+    The distribution is named ``cinnamon-core``, and the package to import is named
+    ``cinnamon``. The distribution named ``cinnamon`` on PyPI is an unrelated project.
 
-    They differ because ``cinnamon`` on PyPI is an unrelated project.
-    ``cinnamon-core`` is the package these releases have always used, and it
-    supersedes the old ``cinnamon-generic`` / ``cinnamon-th`` / ``cinnamon-tf``
-    split, which are no longer maintained.
-
-.. warning::
-    **Upgrading from 0.2.x?** 2.0.0 is a rewrite. Configurations are Pydantic
-    models with typed class annotations, and the ``Component`` base class is
-    gone -- components are plain classes now, bound by import path. Start from
-    :doc:`quickstart`; the 0.2.x API does not carry over.
-
-That is everything the library needs, and everything ``cmn-build`` and
-``cmn-check`` need. The two commands that *prompt* — ``cmn-run`` and
-``cmn-generate`` — also want a terminal-UI library:
+The base installation includes the library and the commands ``cmn-check`` and
+``cmn-build``. The interactive commands ``cmn-run`` and ``cmn-generate`` need the ``cli``
+extra:
 
 .. code-block:: bash
 
     pip install "cinnamon-core[cli]"
 
-From source:
-
-.. code-block:: bash
-
-    git clone https://github.com/nlp-unibo/cinnamon
-    pip install ./cinnamon
-
 ===============================================
-The shape of a project
+Where to go next
 ===============================================
 
-Configurations live under a ``configurations`` directory, components live
-wherever you keep your code, and the ``Registry`` is what joins them at build
-time.
+.. list-table::
+    :header-rows: 1
+    :widths: 25 75
 
-.. mermaid::
-
-    flowchart LR
-        SRC["configurations/*.py<br/>register(...) calls"]
-        COMP["your components<br/>plain classes, bound by import path"]
-        B["Registry.build()"]
-        KEYS["resolved keys<br/>one per variant combination"]
-        OBJ["built component<br/>parameters and children passed in"]
-
-        SRC --> B
-        B --> KEYS
-        KEYS --> OBJ
-        COMP -. "imported only when something is built" .-> OBJ
-
-Nothing under ``configurations`` imports your components, which is why a build
-stays in the millisecond range no matter how heavy they are.
-
-===============================================
-Where to start
-===============================================
-
-:doc:`quickstart` walks through a first configuration, component and registration
-in a few minutes. It is the shortest path from here to running code.
-
-The :doc:`tutorial <tutorial/index>` is seven runnable files that build the library
-up one idea at a time: configuration, registration, variants, dependencies,
-collections, conditions, and a worked project with the real directory layout.
-Every one of them is executed by the test suite, so what you read is what runs.
-
-Then :doc:`concepts/index` covers each idea properly, :doc:`reference/index`
-covers the command line and the generated API documentation, and
-:doc:`examples/index` works through a complete scikit-learn pipeline.
+    * - Section
+      - Content
+    * - :doc:`quickstart`
+      - The example above, from an empty folder to a running study
+    * - :doc:`tutorial/index`
+      - Seven runnable steps, each introducing one idea
+    * - :doc:`concepts/index`
+      - Configurations, registration keys, dependencies, resolution, and construction
+    * - :doc:`examples/index`
+      - A text classification pipeline with scikit-learn
+    * - :doc:`comparison`
+      - Cinnamon for users of Hydra, Gin, Fiddle, jsonargparse, and Confection
+    * - :doc:`reference/index`
+      - Commands, performance, and API
 
 ===============================================
 Contact
 ===============================================
 
-Don't hesitate to contact:
-
-- `Federico Ruggeri <https://federicoruggeri.github.io>`_
-
-for questions/doubts/issues!
+For questions and bug reports, open an `issue
+<https://github.com/nlp-unibo/cinnamon/issues>`_ or contact `Federico Ruggeri
+<https://federicoruggeri.github.io>`_.
 
 .. toctree::
    :maxdepth: 2
@@ -151,5 +134,6 @@ for questions/doubts/issues!
    Tutorial <tutorial/index>
    Concepts <concepts/index>
    Examples <examples/index>
+   Comparison <comparison>
    Reference <reference/index>
    Contributing <project/contributing>

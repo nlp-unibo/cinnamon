@@ -1,9 +1,9 @@
 .. _catalog:
 
-Registered Keys
+Registered keys
 *************************************
 
-All keys registered by the examples project under the ``examples`` namespace.
+The pipeline registers these keys in the ``examples`` namespace.
 
 =============================================
 Data Loader
@@ -40,4 +40,4 @@ Benchmark
 ``name='benchmark', tags={'svc'}, namespace='examples'``
     The full pipeline: loads IMDB data, applies tf-idf and label processing,
     trains and evaluates the SVC. Bound to ``SVCBenchmark``. ``run_method='run'``.
-    Its four dependency keys are built lazily inside ``SVCBenchmark.run()``.
+    It constructs its four dependencies in ``SVCBenchmark.run()``.

@@ -3,7 +3,7 @@
 Reference
 *********************************************
 
-The command line, the cost model, and the generated API documentation.
+The commands, the performance of resolution, and the generated API documentation.
 
 .. list-table::
     :header-rows: 1
@@ -14,11 +14,11 @@ The command line, the cost model, and the generated API documentation.
     * - :doc:`commands`
       - ``cmn-check``, ``cmn-build``, ``cmn-run`` and ``cmn-generate``
     * - :doc:`performance`
-      - what a build costs, what makes it grow, and what does not
+      - the time of resolution, and what it depends on
     * - :doc:`api`
       - ``Configuration``, ``Registry``, ``RegistrationKey`` and the command line entry points
     * - :doc:`api-utility`
-      - the internals the three public modules are built from
+      - the internal modules
 
 .. toctree::
     :maxdepth: 2

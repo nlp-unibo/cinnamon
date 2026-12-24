@@ -4,7 +4,7 @@ Measure how ``Registry.dag_resolution`` scales.
     python benchmarks/dag_scaling.py
     python benchmarks/dag_scaling.py --quick     # small shapes, for a sanity check run
 
-The documentation quotes a cost model. Absolute milliseconds are a property of
+The documentation quotes measured times. Absolute milliseconds are a property of
 the machine that produced them, so rather than asking anyone to trust the
 numbers on the page, this reproduces them: run it, and compare.
 
@@ -48,9 +48,9 @@ NAMESPACE = "benchmark"
 #: Fitted on the machine named in the output. Reported so a run can disagree
 #: with it: a shape that misses by much more than the others is the interesting
 #: result, not the constants.
-COST_PER_REGISTRATION_MS = 0.034
-COST_PER_EDGE_MS = 0.045
-COST_PER_VARIANT_KEY_MS = 0.113
+COST_PER_REGISTRATION_MS = 0.031
+COST_PER_EDGE_MS = 0.015
+COST_PER_VARIANT_KEY_MS = 0.070
 
 #: What each shape reports, so the model can be evaluated against it.
 Shape = Tuple[str, Callable[[], None], Dict[str, int]]

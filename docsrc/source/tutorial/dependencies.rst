@@ -3,9 +3,7 @@
 4. Dependencies
 *********************************************
 
-A field typed as ``RegistrationKey`` is a dependency. cinnamon records it as an edge
-in the dependency graph, so it knows what a pipeline is made of before anything is
-built.
+A parameter that holds a ``RegistrationKey`` declares a dependency on another configuration.
 
 .. code-block:: bash
 
@@ -15,28 +13,23 @@ built.
    :language: python
    :pyobject: PipelineConfig
 
-Note what the *component* receives: the key itself, not a built object. The
-component decides when — and whether — to build its child.
+By default, the component receives the key and constructs the dependency itself:
 
 .. literalinclude:: ../../../examples/tutorial/04_dependencies.py
    :language: python
    :pyobject: Pipeline
 
-That laziness is deliberate, and it is also why a dependency can be swapped without
-touching the parent's code.
+With ``build_dependencies=True`` in its registration, the component receives the constructed
+object instead, as :doc:`../concepts/component` describes.
 
 ===============================================
 What to notice
 ===============================================
 
-- **Sweeps compose down the graph.** ``TokenizerConfig`` declares a variant on
-  ``lowercase``; the pipeline never mentions it, and yet resolution produces one
-  pipeline configuration per tokenizer variant. The parent's key records which
-  child it was built against, as a derived tag such as
+- ``TokenizerConfig`` declares a variant of ``lowercase``, whereas the pipeline declares none.
+  Resolution still derives one pipeline per tokenizer, tagged for instance
   ``tokenizer.lowercase=False``.
-- Nobody joined those up. The edge in the graph is enough.
-- Because the child arrives as a key, a component can hold a dependency it never
-  builds — a branch that only some configurations take.
+- A component that receives a key can construct the dependency only when it needs it.
 
 ===============================================
 The whole file
@@ -46,4 +39,4 @@ The whole file
    :language: python
    :linenos:
 
-Next: :doc:`collections` — depending on many registrations at once.
+Next: :doc:`collections` declares several dependencies in one parameter.

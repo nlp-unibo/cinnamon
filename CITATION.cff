@@ -5,7 +5,7 @@ cff-version: 1.2.0
 message: "If you use cinnamon in your research, please cite it as below."
 type: software
 title: "cinnamon"
-abstract: "A lightweight Python framework for decoupling configuration from code logic."
+abstract: "Declare, check, and reuse the configurations of machine learning experiments."
 authors:
   - family-names: Ruggeri
     given-names: Federico

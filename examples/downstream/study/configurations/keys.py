@@ -2,7 +2,7 @@
 
 from cinnamon import Namespace
 
-NAMESPACE = Namespace("study")
+NAMESPACE = Namespace("downstream/study")
 
 MODEL = NAMESPACE.key("model")
 TASK = NAMESPACE.key("task")

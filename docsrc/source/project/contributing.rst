@@ -3,24 +3,16 @@
 Contributing
 *********************************************
 
-The same guide that ships as ``CONTRIBUTING.md`` in the repository, so that a
-reader of this site does not have to leave it.
+This page has the same content as ``CONTRIBUTING.md`` in the repository.
 
 =============================================
-The idea, first
+Design principle
 =============================================
 
-cinnamon separates two things.
-
-- **Components** carry the weight. They are where a program's logic lives, and
-  the part meant to be customised.
-- **Configurations** describe that weight. They are lightweight, numerous, and
-  quick to write, because the normal case is running many experiments over *the
-  same component*.
-
-Most of the design follows from that split, and a change that blurs it needs a
-good argument. A configuration holds parameters and ``RegistrationKey``
-references, never a live model, connection, or other domain object.
+Cinnamon separates components, which implement behavior, from configurations,
+which declare the parameters of components. A configuration holds parameters and
+``RegistrationKey`` references, and never a live model, connection, or other
+object. A change that weakens this separation needs a strong reason.
 
 =============================================
 Setting up
@@ -65,9 +57,8 @@ One command, the same checks CI runs:
     * - ``nox -s tests -p 3.10``
       - one specific interpreter
 
-Plain ``pytest`` still works for a quick inner loop. ``nox`` exists so that "is
-this green?" is one command rather than four across five environments. CI runs
-the full 3.10 to 3.14 matrix, and you do not need to reproduce that locally.
+Plain ``pytest`` is enough while editing. CI runs the suite on Python 3.10 to 3.14, which
+does not need to be reproduced locally.
 
 =============================================
 The flow
@@ -80,80 +71,52 @@ The flow
 4. **Open a pull request.** CI runs the full matrix, and the ``All checks
    passed`` job is the one that gates the merge.
 5. **Merge with a fast-forward**, rebasing if ``main`` has moved. History stays
-   linear, so ``git log --oneline`` reads as a list of changes rather than a
-   braid.
+   linear.
 6. **Delete the branch.**
 
-Direct pushes to ``main`` are for genuine emergencies. The flow costs a couple
-of minutes and has already paid for itself: a bug that 296 passing tests missed
-was caught at merge time by running the real command against a real project.
+Do not push directly to ``main``, except in an emergency.
 
 =============================================
 Invariants CI enforces
 =============================================
 
-**100% statement and branch coverage.** Not a vanity number. It is there so
-that a line nobody exercises has to be justified out loud, with a
-``# pragma: no cover`` and a reason. Twice now it has caught a change that
-looked safe: an optimisation that broke union dispatch, and a guard removed as
-"dead" that was load-bearing.
+**100% statement and branch coverage.** A line that no test executes needs a
+``# pragma: no cover`` comment with a reason.
 
 **ruff and mypy clean**, with the formatter applied. Markdown is excluded from
-the formatter, because prose is hand-wrapped.
+the formatter.
 
-**3.10 through 3.14.** Genuine differences live in that range, such as PEP 649
-annotations on 3.14 and ``itertools.batched`` from 3.12, and the library has
-been broken by a new release before.
+**Python 3.10 to 3.14.** CI runs the suite on every version.
 
 =============================================
 Writing tests
 =============================================
 
-- **Assert an outcome, not that the code ran.** A test that calls a function and
-  checks nothing raises coverage and verifies nothing.
-- **Make fakes match the real protocol.** A ``Cancel`` button that returned its
-  label instead of its value once made a broken feature look tested.
-- **Add a regression test with every bug fix**, and check that it fails against
-  the old code before you keep it.
-- **Then run the real thing.** The suite is not the last word. Several bugs here
-  survived a green suite and died the moment someone ran ``cmn-check`` against
-  an actual project.
-- **Keep the downstream example passing.** 2.1.2 shipped on 557 passing tests at
-  100% branch coverage and broke pyhighlights in 49 of them: it forgot the
-  caller's own imports, so a second build handed back a second copy of every
-  class. Coverage measures lines, not *arrangements*, and that arrangement was
-  not one this project built for itself. ``examples/downstream`` now builds it:
-  a library, a study that subclasses the library's configurations, and a test
-  module, ``tests/test_downstream.py``, that imports the library first and then
-  builds again and again. CI runs it with the rest of the suite and depends on
-  no other repository.
-- **Bring downstream failures home.** Before tagging a release, running a real
-  downstream project's suite against the branch is still worth the two
-  commands, run in the downstream checkout:
-
-  .. code-block:: bash
-
-      uv pip install -e ../cinnamon && uv run pytest
-
-  A failure found that way becomes one more case in ``examples/downstream`` and
-  ``tests/test_downstream.py``, so the next release is checked for it here.
+- **Assert an outcome.** A test that calls a function and checks nothing raises
+  the coverage and verifies nothing.
+- **Make fakes follow the real protocol**, including the values they return.
+- **Add a regression test with every bug fix**, and check that it fails without
+  the fix.
+- **Run the commands on a real project.** The test suite does not replace running
+  ``cmn-check`` against one.
+- **Keep the downstream example passing.** ``examples/downstream`` contains a
+  library and a study that subclasses its configurations, and
+  ``tests/test_downstream.py`` builds both repeatedly in one process. When a
+  downstream project reveals a failure, add the case there.
 
 =============================================
 Commit messages
 =============================================
 
-A subject line that says what changed, and a body that says why: what the old
-behaviour was, what it cost, and what was rejected along the way. The ``git
-log`` of this project is meant to be readable six months later by someone
-deciding whether to undo your change.
+Write a subject line that says what changed, and a body that says why. State the
+previous behavior, its cost, and the alternatives that were rejected.
 
 =============================================
 Documentation
 =============================================
 
-Public API changes belong in ``docsrc/``. Anything a user types, such as a CLI
-flag, a field type, or an exception they will see, should be documented in the
-same pull request.
+Public API changes belong in ``docsrc/``. Document every option, field
+type, and exception that users see in the same pull request.
 
 ``nox -s docs`` builds the site into ``docsrc/build/html`` with warnings treated
 as errors, and the ``docs.yml`` workflow publishes that build to GitHub Pages. A

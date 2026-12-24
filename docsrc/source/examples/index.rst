@@ -1,14 +1,12 @@
 .. _examples:
 
-Worked pipeline
+Text classification pipeline
 *********************************************
 
-This section walks through a complete machine-learning pipeline, end to end.
-
-It performs binary sentiment analysis on the `IMDB dataset
+This section describes a complete machine learning pipeline, which performs binary sentiment analysis on the `IMDB dataset
 <https://ai.stanford.edu/~amaas/data/sentiment/>`_ using a Support Vector Machine.
-Each stage — data loading, preprocessing, modelling, and evaluation — is a separate
-component and configuration, wired together by the ``Registry``.
+Data loading, preprocessing, classification, and evaluation are separate components, each with
+its own configuration.
 
 .. mermaid::
 
@@ -23,9 +21,8 @@ component and configuration, wired together by the ``Registry``.
         B --> E
         B --> M
 
-The benchmark holds the four keys and builds each child when ``run()`` needs it.
-Every arrow is a dependency field, so ``cmn-check`` reports a typo in any of them
-before anything is loaded.
+The benchmark depends on the four other components and constructs them in its ``run`` method.
+Run it from the root of the repository:
 
 .. code-block:: bash
 
@@ -35,9 +32,7 @@ before anything is loaded.
 .. note::
     The dataset is downloaded on first run.
 
-If you have not met the concepts yet, start with the :doc:`../tutorial/index`
-instead: seven short runnable files that build them up one at a time, needing
-nothing beyond cinnamon itself. This section assumes them.
+This section assumes the concepts that the :doc:`../tutorial/index` introduces.
 
 .. toctree::
    :maxdepth: 1

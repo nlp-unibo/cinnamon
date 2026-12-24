@@ -133,6 +133,8 @@ html_context = {"default_mode": "auto"}
 # the words "Section Navigation" over an empty list.
 html_sidebars = {
     "index": [],
+    "quickstart": [],
+    "comparison": [],
     "project/contributing": [],
 }
 

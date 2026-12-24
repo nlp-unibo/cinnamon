@@ -3,9 +3,8 @@
 6. Conditions
 *********************************************
 
-A sweep generates combinations mechanically, and some of them make no sense — a
-decoder wider than its encoder, a batch too large for the accumulation steps.
-Conditions let a configuration reject itself.
+Some combinations of values are invalid, such as a decoder wider than its encoder. A condition
+declares which combinations are valid.
 
 .. code-block:: bash
 
@@ -15,21 +14,17 @@ Conditions let a configuration reject itself.
    :language: python
    :pyobject: AutoencoderConfig
 
-Two two-valued axes give four combinations; one of them has a decoder wider than
-its encoder, and the condition removes it.
+Two parameters with two values each yield four combinations. In one of them the decoder is wider
+than the encoder, so the condition rejects it.
 
 ===============================================
 What to notice
 ===============================================
 
-- Resolution returns **two sets rather than raising**. Invalid keys are not errors
-  to fix; they are the combinations a sweep should skip, and each carries the reason
-  it was excluded.
-- That is the difference between a condition and a pydantic constraint. A
-  constraint says *this value is impossible*; a condition says *this combination is
-  not worth running*. The first should raise, the second should not.
-- ``cmn-build`` writes both sets to ``registrations/``, so the excluded
-  combinations and their reasons are on disk rather than in someone's memory.
+- A failed condition raises no error. The key is returned among the invalid ones, with the reason
+  of its rejection.
+- A constraint such as ``ge=1`` instead raises an error as soon as a value violates it.
+- ``cmn-build`` writes the valid and the invalid keys to ``registrations/``, with the reasons.
 
 ===============================================
 The whole file
@@ -39,4 +34,4 @@ The whole file
    :language: python
    :linenos:
 
-Next: :doc:`project_layout` — how all of this looks in a real project.
+Next: :doc:`project_layout` organizes a project in folders.
