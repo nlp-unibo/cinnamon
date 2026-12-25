@@ -143,4 +143,6 @@ html_sidebars = {
 # files and cannot issue a 301, so a zero-delay meta refresh is the available
 # mechanism. To retire another URL, add ``<old-name>.html`` to that directory
 # rather than leaving the address to 404.
-html_extra_path = ["_redirects"]
+#
+# ``_extra`` holds the blog page, which is plain HTML with its own layout.
+html_extra_path = ["_redirects", "_extra"]

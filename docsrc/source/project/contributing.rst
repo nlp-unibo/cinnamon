@@ -29,7 +29,9 @@ Optional extras: ``examples`` (pandas, scikit-learn) to run ``examples/``, and
 ``docs`` (Sphinx and the theme) to build this site.
 
 The figures of this site are drawn by ``docsrc/figures/render.py``. To change one, edit the
-script, run it, and commit the images that it writes.
+script, run it, and commit the images that it writes. The animated introduction is the plain
+HTML page ``docsrc/source/_extra/blog/index.html``, and ``docsrc/figures/film.py`` joins its slides into
+a video.
 
 =============================================
 Running the checks

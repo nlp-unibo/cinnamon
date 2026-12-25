@@ -104,6 +104,8 @@ Where to go next
       - Cinnamon for users of Hydra, Gin, Fiddle, jsonargparse, and Confection
     * - :doc:`reference/index`
       - Commands, performance, and API
+    * - `Animated introduction <blog/index.html>`__
+      - The example above in half a minute
 
 ===============================================
 Contact
