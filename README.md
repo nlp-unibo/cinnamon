@@ -14,7 +14,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Tests](https://github.com/nlp-unibo/cinnamon/actions/workflows/ci.yml/badge.svg)](https://github.com/nlp-unibo/cinnamon/actions)
 
-[Documentation](https://nlp-unibo.github.io/cinnamon/) · [Quickstart](https://nlp-unibo.github.io/cinnamon/quickstart.html) · [Tutorial](https://nlp-unibo.github.io/cinnamon/tutorial/index.html) · [Comparison](https://nlp-unibo.github.io/cinnamon/comparison.html) · [Animated introduction](https://nlp-unibo.github.io/cinnamon/blog/index.html)
+[Documentation](https://nlp-unibo.github.io/cinnamon/) · [Quickstart](https://nlp-unibo.github.io/cinnamon/quickstart.html) · [Tutorial](https://nlp-unibo.github.io/cinnamon/tutorial/index.html) · [Comparison](https://nlp-unibo.github.io/cinnamon/comparison.html) · [Animated introduction](https://nlp-unibo.github.io/cinnamon/blog/index.html) · [Paper](https://arxiv.org/abs/2612.41309)
 
 </div>
 
@@ -246,8 +246,22 @@ describes how to set up the project and run its checks. For questions and bug re
 [issue](https://github.com/nlp-unibo/cinnamon/issues) or contact
 [Federico Ruggeri](mailto:federico.ruggeri6@unibo.it).
 
-To cite cinnamon, use the metadata in
-[`CITATION.cff`](https://github.com/nlp-unibo/cinnamon/blob/main/CITATION.cff).
+## Citation
+
+If you use cinnamon in your research, please cite the [paper](https://arxiv.org/abs/2612.41309):
+
+```bibtex
+@misc{ruggeri2026cinnamon,
+  title         = {cinnamon: A Python Library for Declaring, Checking, and
+                   Reusing Configuration Spaces in Machine Learning},
+  author        = {Ruggeri, Federico},
+  year          = {2026},
+  eprint        = {2612.41309},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2612.41309}
+}
+```
 
 ## License
 

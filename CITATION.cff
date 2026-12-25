@@ -1,8 +1,7 @@
 # The version is left out on purpose: cinnamon.__version__ is the single source of
-# truth, and the publish workflow checks the tag against it. Add preferred-citation
-# here once the software paper is published.
+# truth, and the publish workflow checks the tag against it.
 cff-version: 1.2.0
-message: "If you use cinnamon in your research, please cite it as below."
+message: "If you use cinnamon in your research, please cite the paper below."
 type: software
 title: "cinnamon"
 abstract: "Declare, check, and reuse the configurations of machine learning experiments."
@@ -20,3 +19,15 @@ keywords:
   - registry
   - reproducibility
   - research
+preferred-citation:
+  type: article
+  title: "cinnamon: A Python Library for Declaring, Checking, and Reusing Configuration Spaces in Machine Learning"
+  authors:
+    - family-names: Ruggeri
+      given-names: Federico
+      affiliation: University of Bologna
+  year: 2026
+  month: 12
+  journal: "arXiv preprint arXiv:2612.41309"
+  doi: 10.48550/arXiv.2612.41309
+  url: "https://arxiv.org/abs/2612.41309"

@@ -108,6 +108,26 @@ Where to go next
       - The example above in half a minute
 
 ===============================================
+Citation
+===============================================
+
+The `paper <https://arxiv.org/abs/2612.41309>`__ describes the design of cinnamon and compares it
+with other libraries. If you use cinnamon in your research, please cite it:
+
+.. code-block:: bibtex
+
+    @misc{ruggeri2026cinnamon,
+      title         = {cinnamon: A Python Library for Declaring, Checking, and
+                       Reusing Configuration Spaces in Machine Learning},
+      author        = {Ruggeri, Federico},
+      year          = {2026},
+      eprint        = {2612.41309},
+      archivePrefix = {arXiv},
+      primaryClass  = {cs.LG},
+      url           = {https://arxiv.org/abs/2612.41309}
+    }
+
+===============================================
 Contact
 ===============================================
 
