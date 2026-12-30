@@ -29,9 +29,13 @@ Optional extras: ``examples`` (pandas, scikit-learn) to run ``examples/``, and
 ``docs`` (Sphinx and the theme) to build this site.
 
 The figures of this site are drawn by ``docsrc/figures/render.py``. To change one, edit the
-script, run it, and commit the images that it writes. The animated introduction is the plain
-HTML page ``docsrc/source/_extra/blog/index.html``, and ``docsrc/figures/film.py`` joins its slides into
-a video.
+script, run it, and commit the images that it writes. The interactive introduction is the
+plain HTML page ``docsrc/source/_extra/blog/index.html``. Its code comes from ``examples/vision``,
+``examples/nested``, ``examples/cats``, ``examples/leaves``, and ``examples/run_cats.py``, and the
+tests compare the two.
+After a change to the page, build the documentation and run ``docsrc/figures/film.py``. It
+records the animation of the README and the image of link previews, which are committed. It
+can also record a video, which is not.
 
 =============================================
 Running the checks

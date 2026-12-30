@@ -1,0 +1,29 @@
+/* The stage of the video, 1920 by 1080 pixels. film.py adds it to the introduction page. */
+html, body { overflow: hidden; }
+body > :not(svg, #film) { display: none !important; }
+#film { --page: #fff; position: fixed; inset: 0; overflow: hidden; color-scheme: light; background: #fff; color: #23140c; font-size: 16px; }
+#film.dark { color: #fff; }
+#film > * { position: absolute; left: 0; top: 0; opacity: 0; }
+#film .night { width: 1920px; height: 1080px; padding: 0; background: #1c100b; }
+.caption { width: 1920px; font-size: 68px; font-weight: 800; line-height: 1.2; letter-spacing: -0.02em; text-align: center; }
+.note { font: 700 52px/1 var(--mono); white-space: nowrap; }
+.clock-face { font: 700 120px/1 var(--mono); letter-spacing: -0.05em; color: #ffb52e; }
+
+#film .tile { width: 200px; }
+#film .tile svg { border-radius: 14px; }
+#film .sum { display: none; }
+#film .badge { zoom: 1.7; display: block; opacity: 0; }
+#film .dark-tile .frame { fill: #3a2920; }
+
+.code { font: 500 46px/1.75 var(--mono); white-space: pre; font-variant-ligatures: none; }
+.code .more { display: inline-block; overflow: hidden; vertical-align: bottom; border-radius: 10px; background: #ffe3a6; }
+
+.box { border: 5px solid #23140c; border-radius: 34px; background: #fff; }
+.box b { position: absolute; left: 44px; top: 26px; font-size: 50px; font-weight: 800; }
+.square { border-radius: 7px; background: var(--valid); }
+.square.no { border: 4px solid var(--invalid); background: #fff; }
+.square.no::before { content: ""; position: absolute; inset: 0; background: linear-gradient(45deg, transparent 43%, var(--invalid) 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, var(--invalid) 43% 57%, transparent 57%); }
+
+#film .key { padding: 24px 52px; border-width: 5px; border-radius: 80px; font-size: 62px; gap: 26px; white-space: nowrap; }
+#film .key::before { width: 32px; height: 32px; border-width: 9px; }
+#film .chip { padding: 16px 34px; border-width: 4px; border-radius: 20px; background: #fff1d2; color: #23140c; font-size: 46px; white-space: nowrap; }
