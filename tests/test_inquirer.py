@@ -223,6 +223,28 @@ def test_select_tags_go_back(reset_registry, monkeypatch):
     assert tags == []
 
 
+def test_going_back_restores_the_keys_of_the_removed_tag(reset_registry, monkeypatch):
+    for tags in ({"t1", "t2"}, {"t1"}, {"t3"}):
+        _register("a", "ns1", tags=tags)
+    keys = list(Registry.retrieve_keys())
+
+    fake = FakeInquirer("t1", "t2", "Go back", "Proceed")
+    monkeypatch.setattr(inquirer_mod, "inquirer", fake)
+    tags, filtered = inquirer_mod.select_tags(keys=keys)
+    assert tags == ["t1"]
+    assert {key.tags for key in filtered} == {
+        frozenset({"t1", "t2"}),
+        frozenset({"t1"}),
+    }
+
+    fake = FakeInquirer("t1", "Go back", "Proceed")
+    monkeypatch.setattr(inquirer_mod, "inquirer", fake)
+    tags, filtered = inquirer_mod.select_tags(keys=keys)
+    assert tags == []
+    assert set(filtered) == set(keys)
+    assert "t3" in offered(fake.select_calls[-1])
+
+
 UNTAGGED_LABEL = "No user tags (variant tags ignored)"
 
 

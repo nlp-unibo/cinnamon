@@ -1,6 +1,5 @@
 # Copyright (c) 2023-2026 Federico Ruggeri
 # SPDX-License-Identifier: MIT
-from copy import deepcopy
 from typing import Any, List, Optional
 
 from InquirerPy import inquirer
@@ -99,8 +98,10 @@ def select_name(keys: List["cinnamon.registry.RegistrationKey"]):
 
 def select_tags(keys: List["cinnamon.registry.RegistrationKey"]):
     selected_tags: List[str] = []
-    current_keys = deepcopy(keys)
     while True:
+        current_keys = cinnamon.registry.Registry.retrieve_keys(
+            tags=set(selected_tags), keys=keys
+        )
         tags: set = set()
         for key in current_keys:
             tags = tags.union(key.tags)
@@ -148,9 +149,6 @@ def select_tags(keys: List["cinnamon.registry.RegistrationKey"]):
             )
 
         selected_tags.append(current_tag)
-        current_keys = cinnamon.registry.Registry.retrieve_keys(
-            tags=set(selected_tags), keys=keys
-        )
 
     return selected_tags, current_keys
 
