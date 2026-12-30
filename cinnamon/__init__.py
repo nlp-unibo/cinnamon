@@ -1,6 +1,6 @@
 # Copyright (c) 2023-2026 Federico Ruggeri
 # SPDX-License-Identifier: MIT
-__version__ = "4.0.1"
+__version__ = "4.0.2"
 
 from cinnamon import configuration, registry  # noqa: E402
 from cinnamon.configuration import *  # noqa: E402, F403
