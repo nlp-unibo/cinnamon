@@ -127,9 +127,6 @@ def test_refused_after_expansion(reset_registry):
         )
 
 
-# -- the delegation --
-
-
 def test_register_configuration_still_works(reset_registry):
     """The old entry point is now a two-line wrapper; it must behave the same.
 
@@ -142,9 +139,6 @@ def test_register_configuration_still_works(reset_registry):
 
     assert key == RegistrationKey(name="thing", tags={"a"}, namespace="testing")
     assert Registry.in_registry(key)
-
-
-# -- what the issue was actually about --
 
 
 def test_resolution_registers_variants_under_the_derived_key(reset_registry):
@@ -191,6 +185,5 @@ def test_resolution_builds_one_key_per_registration(reset_registry):
     finally:
         RegistrationKey.__init__ = original
 
-    # Four variant keys are derived, and nothing rebuilds them.
     assert len(valid) + len(invalid) == 6
     assert len(constructed) == 4

@@ -33,13 +33,8 @@ def check_external_json_path(jsonpath: Union[Path, str]) -> List[str]:
 
         ["/path/to/external/project_a", "/path/to/external/project_b"]
 
-    The structure is checked here rather than downstream because this file is an
-    input boundary: it is hand-written, and it is the file a future remote-source
-    feature would grow into. Without the check, the shape only failed later --
-    ``resolve_external_directories`` calls ``Path()`` on each entry, so a JSON
-    object reached the user as ``TypeError: argument should be a str or an
-    os.PathLike object where __fspath__ returns a str, not <class 'dict'>``,
-    which names neither the file nor the offending entry.
+    The structure is checked here because the file is written by hand, and an
+    error raised later would name neither the file nor the offending entry.
 
     Existence and directory-ness are *not* checked here --
     :meth:`Registry.resolve_external_directories` already does that, and raises

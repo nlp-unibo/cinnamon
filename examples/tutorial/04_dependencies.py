@@ -29,7 +29,6 @@ class Tokenizer:
 
 class Pipeline:
     def __init__(self, tokenizer: RegistrationKey, max_tokens: int):
-        # The child is built here, by the component, from the key it was given.
         self.tokenizer = Registry.from_key(tokenizer)
         self.max_tokens = max_tokens
 
@@ -38,7 +37,6 @@ class Pipeline:
 
 
 class TokenizerConfig(Configuration):
-    # A variant here will show up on the *pipeline* too, further down.
     lowercase: bool = Param(True, variants=[False])
 
 
@@ -70,7 +68,6 @@ def main() -> None:
 
     pipeline_key = RegistrationKey(name="pipeline", namespace=NAMESPACE)
 
-    # `dependencies` reports the fields cinnamon treats as graph edges.
     config = Registry.retrieve_configuration(registration_key=pipeline_key)
     print("pipeline depends on:")
     for field_name, dependency in config.dependencies.items():
@@ -79,9 +76,6 @@ def main() -> None:
     pipeline = Registry.from_key(pipeline_key)
     print("\nresult:", pipeline.run("The Quick Brown Fox Jumps Over"))
 
-    # The tokenizer's own variant propagates: the pipeline gains a key per
-    # child variant, tagged with which child it was built against. Sweeps
-    # compose down the graph without anyone wiring them together.
     print("\nevery pipeline configuration resolution produced:")
     for key in sorted((k for k in valid_keys if k.name == "pipeline"), key=str):
         built = Registry.from_key(key)

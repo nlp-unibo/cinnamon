@@ -35,6 +35,7 @@ one sweep grows faster than its width, and the model underestimates it more the
 wider the sweep is.
 """
 
+import argparse
 import platform
 import sys
 import time
@@ -45,14 +46,6 @@ from cinnamon.registry import RegistrationKey, Registry
 
 NAMESPACE = "benchmark"
 
-#: Fitted on the machine named in the output. Reported so a run can disagree
-#: with it: a shape that misses by much more than the others is the interesting
-#: result, not the constants.
-COST_PER_REGISTRATION_MS = 0.031
-COST_PER_EDGE_MS = 0.015
-COST_PER_VARIANT_KEY_MS = 0.070
-
-#: What each shape reports, so the model can be evaluated against it.
 Shape = Tuple[str, Callable[[], None], Dict[str, int]]
 
 
@@ -195,7 +188,7 @@ def sweep(values: int) -> Shape:
     )
 
 
-def measure(build: Callable[[], None], repeats: int = 3) -> float:
+def measure(build: Callable[[], None], repeats: int) -> float:
     """Best of *repeats*, in milliseconds.
 
     Best rather than mean: the thing being measured is deterministic, so a slower
@@ -211,47 +204,56 @@ def measure(build: Callable[[], None], repeats: int = 3) -> float:
     return best * 1000
 
 
-def predict(counts: Dict[str, int]) -> float:
-    return (
-        COST_PER_REGISTRATION_MS * counts["registrations"]
-        + COST_PER_EDGE_MS * counts["edges"]
-        + COST_PER_VARIANT_KEY_MS * counts["variant_keys"]
+def benchmark_shapes(quick: bool) -> List[Shape]:
+    """The shapes to measure, or a small one of each kind when *quick*."""
+    if quick:
+        return [flat(50), chain(50), fanout(10, 5), variants(25, 4), sweep(50)]
+    return [
+        flat(250),
+        flat(500),
+        flat(1000),
+        flat(2000),
+        chain(250),
+        chain(500),
+        fanout(100, 10),
+        fanout(200, 10),
+        fanout(400, 10),
+        fanout(200, 20),
+        variants(250, 4),
+        variants(500, 4),
+        variants(250, 8),
+        sweep(250),
+        sweep(500),
+        sweep(1000),
+    ]
+
+
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Measure how the resolution of a project scales.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-
-
-#: A handful of small shapes, so that CI can prove this script still runs
-#: without spending fourteen seconds on it. The full set is for humans.
-QUICK_SHAPES: List[Shape] = [
-    flat(50),
-    chain(50),
-    fanout(10, 5),
-    variants(25, 4),
-    sweep(50),
-]
-
-SHAPES: List[Shape] = [
-    flat(250),
-    flat(500),
-    flat(1000),
-    flat(2000),
-    chain(250),
-    chain(500),
-    fanout(100, 10),
-    fanout(200, 10),
-    fanout(400, 10),
-    fanout(200, 20),
-    variants(250, 4),
-    variants(500, 4),
-    variants(250, 8),
-    sweep(250),
-    sweep(500),
-    sweep(1000),
-]
+    parser.add_argument("--quick", action="store_true", help="measure small shapes")
+    parser.add_argument(
+        "--repeats",
+        type=int,
+        default=3,
+        help="runs per shape, of which the best counts",
+    )
+    parser.add_argument(
+        "--registration-ms", type=float, default=0.031, help="cost of a registration"
+    )
+    parser.add_argument(
+        "--edge-ms", type=float, default=0.015, help="cost of a dependency"
+    )
+    parser.add_argument(
+        "--variant-key-ms", type=float, default=0.070, help="cost of a derived key"
+    )
+    return parser.parse_args()
 
 
 def main() -> None:
-    quick = "--quick" in sys.argv[1:]
-    shapes = QUICK_SHAPES if quick else SHAPES
+    arguments = parse_arguments()
 
     print(f"python   {sys.version.split()[0]}")
     print(f"platform {platform.platform()}")
@@ -259,9 +261,9 @@ def main() -> None:
     print()
     print(
         "model    "
-        f"{COST_PER_REGISTRATION_MS} ms x registrations"
-        f"  +  {COST_PER_EDGE_MS} ms x edges"
-        f"  +  {COST_PER_VARIANT_KEY_MS} ms x variant keys"
+        f"{arguments.registration_ms} ms x registrations"
+        f"  +  {arguments.edge_ms} ms x edges"
+        f"  +  {arguments.variant_key_ms} ms x variant keys"
     )
     print()
 
@@ -273,9 +275,13 @@ def main() -> None:
     print("-" * len(header))
 
     worst = 0.0
-    for label, build, counts in shapes:
-        milliseconds = measure(build)
-        predicted = predict(counts)
+    for label, build, counts in benchmark_shapes(arguments.quick):
+        milliseconds = measure(build, repeats=arguments.repeats)
+        predicted = (
+            arguments.registration_ms * counts["registrations"]
+            + arguments.edge_ms * counts["edges"]
+            + arguments.variant_key_ms * counts["variant_keys"]
+        )
         error = (predicted - milliseconds) / milliseconds * 100
         worst = max(worst, abs(error))
         print(
@@ -286,7 +292,7 @@ def main() -> None:
 
     print()
     print(f"worst error against the model: {worst:.0f}%")
-    if quick:
+    if arguments.quick:
         print("(--quick: small shapes only, so the errors mean little)")
 
 

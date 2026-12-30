@@ -158,9 +158,7 @@ class VariantKeyCollisionException(Exception):
     contribute. Fields whose alternatives are ``RegistrationKey`` instances
     contribute the *child's tags* and nothing else, so two children that differ
     only by name -- ``loader-csv`` and ``loader-json``, both untagged -- derive
-    one key between them. The registry used to keep whichever arrived last,
-    silently, and when the derived key equalled the parent's own it also added
-    a self-loop to the dependency graph.
+    one key between them.
 
     Tag the alternatives so they are distinguishable, or vary a field whose
     values carry tags of their own.
@@ -255,9 +253,8 @@ class InvalidDirectoryException(Exception):
 class DuplicateNamespaceException(RuntimeWarning):
     """Two directories claim one namespace, so the build stops.
 
-    A ``RuntimeWarning`` subclass only so that ``except RuntimeWarning``,
-    which caught this collision before it had a type of its own, still
-    catches it. It is always raised, never emitted as a warning.
+    A ``RuntimeWarning`` subclass only for callers that catch
+    ``RuntimeWarning``. It is always raised, never emitted as a warning.
     """
 
     def __init__(
@@ -276,7 +273,8 @@ class DuplicateNamespaceException(RuntimeWarning):
 @dataclass
 class ValidationResult:
     """
-    Stores conditions evaluation result (see ``Configuration.validate()``).
+    Stores conditions evaluation result (see
+    ``Configuration.validate_conditions``).
 
     Args:
         passed: True if all conditions are True

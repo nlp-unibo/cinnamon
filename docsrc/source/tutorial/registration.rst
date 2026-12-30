@@ -22,6 +22,8 @@ component.
 What to notice
 ===============================================
 
+- The component is named ``f"{__name__}.Tokenizer"``, since it is defined in the script itself. A
+  project writes its import path, such as ``mypackage.components.Tokenizer``.
 - ``Registry.dag_resolution()`` returns the valid and the invalid keys. Step 6 shows invalid ones.
 - ``Registry.from_key`` imports and constructs the component.
 - ``Registry.retrieve_configuration`` returns the configuration without constructing anything.

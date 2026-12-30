@@ -21,20 +21,14 @@ answer -- the matrix is CI's job.
 import nox
 
 PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14"]
-LINT_VERSION = "3.12"
+MAIN_VERSION = "3.12"
 
-# uv when it is available, virtualenv otherwise: the former makes a five-version
-# matrix quick enough to actually run before pushing.
 nox.options.default_venv_backend = "uv|virtualenv"
 nox.options.error_on_missing_interpreters = False
 nox.options.sessions = ["lint", "tests"]
 
-#: The examples pull in pandas and scikit-learn. They do not vary by interpreter,
-#: so verifying them once is enough.
-EXAMPLES_VERSION = "3.12"
 
-
-@nox.session(python=LINT_VERSION)
+@nox.session(python=MAIN_VERSION)
 def lint(session: nox.Session) -> None:
     """Style, imports, formatting and types."""
     session.install("-e", ".[cli,dev]")
@@ -65,29 +59,25 @@ def core(session: nox.Session) -> None:
         "--ignore=tests/test_inquirer.py",
     )
 
-    # Then run the commands themselves. Skipping test_cli.py here is right --
-    # those tests need InquirerPy -- but it left nothing in this session that
-    # imported cinnamon.cli at all, which is how the module-level InquirerPy
-    # import came to break cmn-build and cmn-check without a single red test.
+    # The ignored tests are the only ones that import ``cinnamon.cli``.
     project = "examples/tutorial/07_project_layout"
     session.run("cmn-check", "-dir", project)
     session.run("cmn-build", "-dir", project)
 
 
-@nox.session(python=EXAMPLES_VERSION)
+@nox.session(python=MAIN_VERSION)
 def examples(session: nox.Session) -> None:
     """The shipped examples, including the ones needing pandas and scikit-learn.
 
     Separate from `tests` because those dependencies are heavy and the examples
-    do not behave differently per interpreter. Without this the binding check
-    for the scikit-learn pipeline silently skips, which is how its demos came to
-    be broken for months.
+    do not behave differently per interpreter. Without this session, the binding
+    check for the scikit-learn pipeline is skipped.
     """
     session.install("-e", ".[cli,dev,examples]")
     session.run("pytest", "tests/test_examples.py", "--no-cov", "-v")
 
 
-@nox.session(python=LINT_VERSION)
+@nox.session(python=MAIN_VERSION)
 def docs(session: nox.Session) -> None:
     """Build the documentation with warnings treated as errors.
 

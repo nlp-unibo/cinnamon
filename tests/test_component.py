@@ -125,7 +125,6 @@ def test_build_component_with_child_variants(reset_registry):
             {"c1": child_key.from_variant({"y": True})}
         )
     )
-    # A configuration field holds a key; the built child lives outside it.
     assert Registry.from_key(variant_parent_config.c1).y is True
 
 
@@ -226,8 +225,7 @@ def test_a_component_that_cannot_hold_the_key_is_still_built(reset_registry):
     component = Registry.instantiate(registration_key=key)
     assert isinstance(component, SlottedComponent)
     assert component.x == 5
-    # Neither, not one: a refusal to hold attributes rejects the first
-    # assignment, so there is no half-annotated component to read.
+    # A refusal to hold attributes rejects the first assignment.
     assert not hasattr(component, "registration_key")
     assert not hasattr(component, "build_args")
 

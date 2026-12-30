@@ -25,7 +25,6 @@ from typing import Any, List, Sequence, Tuple
 
 from cinnamon.registry import RegistrationKey, Registry
 from cinnamon.utility.suggestions import (
-    NEAR_DUPLICATE_THRESHOLD,
     KeySuggestion,
     similarity,
     suggest_keys,
@@ -39,11 +38,6 @@ __all__ = [
     "format_findings",
     "format_variant_explanations",
 ]
-
-#: Variant tags that name an index rather than a value: ``losses=variant-1``.
-#: Minted when the value has no short stable rendering -- a list, a dict, any
-#: object that is not a string, number, bool, None or Enum.
-_ANONYMOUS_VARIANT = re.compile(r"^(?P<field>.+)=variant-(?P<index>\d+)$")
 
 
 class Severity(str, Enum):
@@ -108,13 +102,15 @@ def _plain_tags(registry: type[Registry]) -> set[str]:
     return tags
 
 
-def _analyze_near_duplicate_tags(registry: type[Registry]) -> List[KeyFinding]:
+def _analyze_near_duplicate_tags(
+    registry: type[Registry], tag_similarity: float
+) -> List[KeyFinding]:
     """Flag pairs of tags that differ so little they are probably one tag."""
     findings: List[KeyFinding] = []
 
     for left, right in combinations(sorted(_plain_tags(registry)), 2):
         score = similarity(left, right)
-        if score < NEAR_DUPLICATE_THRESHOLD:
+        if score < tag_similarity:
             continue
 
         holders = {
@@ -142,22 +138,24 @@ def _analyze_near_duplicate_tags(registry: type[Registry]) -> List[KeyFinding]:
     return findings
 
 
-def analyze_keys(registry: type[Registry] = Registry) -> List[KeyFinding]:
+def analyze_keys(
+    registry: type[Registry] = Registry, tag_similarity: float = 0.7
+) -> List[KeyFinding]:
     """
     Check every registration key, returning findings worst-first.
 
     Call after ``Registry.load`` to catch broken references: ``dag_resolution``
     stops at the first one, so the whole picture is only available beforehand.
     Calling it after a successful ``build`` still reports tag problems.
+
+    Args:
+        registry: the registry to check.
+        tag_similarity: the lowest similarity at which two tags are reported.
     """
-    findings = _analyze_unresolved(registry) + _analyze_near_duplicate_tags(registry)
+    findings = _analyze_unresolved(registry)
+    findings += _analyze_near_duplicate_tags(registry, tag_similarity)
     findings.sort(key=lambda finding: (finding.severity is not Severity.ERROR,))
     return findings
-
-
-#: Renderings longer than this are cut. A variant may hold a hundred-element
-#: list, and a single unreadable line helps nobody.
-_MAX_RENDER = 60
 
 
 def _render(value: Any) -> str:
@@ -172,18 +170,14 @@ def _render(value: Any) -> str:
     return repr(value)
 
 
-def _shorten(text: str) -> str:
-    """Cap a rendering at one readable line.
-
-    Applied once to the finished string rather than inside :func:`_render`, so
-    that a long *container* is cut too -- capping only the scalar branch left a
-    hundred-element list rendering across 390 characters.
-    """
-    return text if len(text) <= _MAX_RENDER else text[: _MAX_RENDER - 3] + "..."
+def _shorten(text: str, max_length: int) -> str:
+    """Cut *text* to *max_length* characters, with an ellipsis."""
+    return text if len(text) <= max_length else text[: max_length - 3] + "..."
 
 
 def explain_variant_tags(
     registry: type[Registry] = Registry,
+    max_length: int = 60,
 ) -> List[Tuple[str, str, str, str]]:
     """
     Say what each indexed variant tag actually holds.
@@ -202,6 +196,10 @@ def explain_variant_tags(
     Requires a resolved registry: the variant configurations only exist once
     ``dag_resolution`` has run.
 
+    Args:
+        registry: the registry to read.
+        max_length: the highest length of a rendering, which is cut beyond it.
+
     Returns:
         ``(name, namespace, tag, rendering)`` tuples, sorted and deduplicated.
     """
@@ -211,7 +209,7 @@ def explain_variant_tags(
         if info.config is None:
             continue
         for tag in key.tags:
-            match = _ANONYMOUS_VARIANT.match(tag)
+            match = re.fullmatch(r"(?P<field>.+)=variant-\d+", tag)
             if match is None:
                 continue
             field = match.group("field")
@@ -222,7 +220,7 @@ def explain_variant_tags(
                     key.name,
                     key.namespace,
                     tag,
-                    _shorten(_render(getattr(info.config, field))),
+                    _shorten(_render(getattr(info.config, field)), max_length),
                 )
             )
 

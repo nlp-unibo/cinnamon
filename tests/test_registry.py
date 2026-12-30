@@ -32,8 +32,6 @@ from tests.fixtures import (
     VariantConfigWithVariantChild,
 )
 
-# Basic Registrations
-
 
 def test_register_empty_config(reset_registry):
     """
@@ -264,9 +262,6 @@ def test_register_config_from_variant(reset_registry):
     )
     assert config.x == 10
     assert config.y == 15
-
-
-#  Dependencies
 
 
 def test_clique(reset_registry):
@@ -671,12 +666,9 @@ def test_dag_resolution_rejects_dependents_of_unvalidated_variant(reset_registry
         in reasons["name=parent--tags=['leaf.rate=1.5']--namespace=testing"]
     )
 
-    # Combinations rejected before their configuration could be built are
-    # not registered.
     for key in invalid_keys:
         assert not Registry.in_registry(key), key
 
-    # No parameter is left offering a key that nothing can retrieve.
     for name, field in [("parent", "leaf"), ("grandparent", "parent")]:
         config = Registry.retrieve_configuration(name=name, namespace="testing")
         for variant in config.meta[field].variants:
@@ -755,7 +747,6 @@ def test_build_drops_rejected_keys_from_dependency_variants(reset_registry, tmp_
     assert [str(key) for key in parent.meta.leaf.variants] == [
         "name=leaf--tags=['width=48']--namespace=pruning"
     ]
-    # A parameter whose variants are all valid is left as it was.
     plain_parent = Registry.retrieve_configuration(
         name="plain_parent", namespace="pruning"
     )
@@ -829,8 +820,7 @@ def test_a_condition_failure_invalidates_every_ancestor(reset_registry):
     assert "name=top--tags=['mid.leaf.width=48']--namespace=testing" in map(
         str, valid_keys
     )
-    # As up to 3.1.0, a combination over a dependency that failed a condition
-    # is registered, so it can still be inspected after dag_resolution.
+    # Registered, so that it can still be inspected.
     for key in invalid_keys:
         assert Registry.in_registry(key), key
 
@@ -1196,8 +1186,7 @@ def test_resolution_dependency_variant_keys(reset_registry):
     )
 
     config = ConfigWithChild.default()
-    # The key carries a tag: an untagged alternative contributes nothing to
-    # tell the derived variant from its parent, and is refused.
+    # An untagged alternative would derive the key of its parent.
     config.meta["c1"].variants = [
         12345,
         RegistrationKey(name="dep", tags={"alternative"}, namespace="testing"),
@@ -1229,9 +1218,6 @@ def test_retrieve_runnable_keys(reset_registry):
 
     assert len(keys) == 1
     assert keys[0].name == "runnable"
-
-
-# -- branch coverage: guards that only trigger outside a registration context --
 
 
 def test_register_method_decorator_is_inert_outside_registration(reset_registry):
@@ -1335,9 +1321,6 @@ def test_resolve_configuration_is_idempotent(reset_registry):
     assert reresolved.c1 is resolved.c1
 
 
-# -- resolution order -------------------------------------------------------
-
-
 def _register_chain(depth, parents_first=True):
     """A -> B -> C ... of the given depth, in a chosen registration order."""
     classes = []
@@ -1396,8 +1379,7 @@ def test_expansion_returns_the_same_keys_whether_or_not_it_is_cached(reset_regis
     configuration's key as an alternative to this one and produced a parent
     variant that should not exist.
     """
-    # The key must have *both* a dependency and variants: on a leaf the two
-    # branches coincide, and the disagreement is invisible.
+    # On a leaf, both branches return the same keys.
     parent_key = Registry.register_configuration(
         config=VariantConfigWithChild.default(), name="parent", namespace="testing"
     )
@@ -1411,7 +1393,6 @@ def test_expansion_returns_the_same_keys_whether_or_not_it_is_cached(reset_regis
     cached = Registry.expand_configuration(key=parent_key)
 
     assert cached == fresh
-    # specifically: the dependency is not returned as an alternative to its parent
     assert RegistrationKey(name="test", tags={"t2"}, namespace="testing") not in cached
 
 
@@ -1435,7 +1416,6 @@ def test_a_shared_child_does_not_leak_into_a_parents_variants(reset_registry):
 
     valid_keys, _ = Registry.dag_resolution()
 
-    # 't3' is a sibling of the 'config' key's child, never an alternative to it
     assert not any(
         key.name == "config" and key.tags == frozenset({"c1.t3"}) for key in valid_keys
     )

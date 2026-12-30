@@ -12,11 +12,6 @@ from cinnamon.registry import RegistrationKey, Registry, register, register_meth
 
 NAMESPACE = "tutorial/summarisation"
 
-DOCUMENT = (
-    "cinnamon separates logic from configuration. Components carry the weight. "
-    "Configurations describe it. That split is what makes sweeps cheap."
-)
-
 
 class TruncatorConfig(Configuration):
     sentences: int = Param(1, ge=1, variants=[2], description="How many to keep")
@@ -37,11 +32,13 @@ class SummariserConfig(Configuration):
         RegistrationKey(name="strategy", tags={"truncate"}, namespace=NAMESPACE),
         description="How to shorten the document",
     )
-    document: str = Param(DOCUMENT, description="Text to summarise")
+    document: str = Param(
+        "cinnamon separates logic from configuration. Components carry the weight. "
+        "Configurations describe it. That split is what makes sweeps cheap.",
+        description="Text to summarise",
+    )
 
 
-# `@register` is the other entry point: a plain function that registers whatever
-# it likes. Use it when a `default()` classmethod would be contrived.
 @register
 def register_summarisers():
     Registry.register_configuration(
@@ -49,5 +46,5 @@ def register_summarisers():
         name="summariser",
         namespace=NAMESPACE,
         component="components.summariser.Summariser",
-        run_method="run",  # makes it discoverable by `cmn-run`
+        run_method="run",
     )

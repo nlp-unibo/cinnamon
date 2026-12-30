@@ -99,9 +99,6 @@ def _run(main: Path, *args: str) -> subprocess.CompletedProcess:
     )
 
 
-# -- the artefact, run the way a user runs it --
-
-
 def test_running_the_script_builds_and_runs(tmp_path):
     """`python main.py` -- no `if __name__` guard anywhere in the file."""
     main = _write_entry_point(tmp_path, ENTRY_POINT)
@@ -141,9 +138,6 @@ def test_importing_the_module_does_not_run_it(tmp_path):
     before, _, after = result.stdout.partition("--- imported ---")
     assert "greeter says" not in before, "the entry point ran on import"
     assert "greeter says: hello" in after, "the function is no longer callable"
-
-
-# -- the decision itself, in process --
 
 
 def test_auto_runs_when_defined_in_main(tmp_path, reset_registry, monkeypatch):

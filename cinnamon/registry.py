@@ -76,7 +76,6 @@ from cinnamon.utility.suggestions import suggest_keys
 
 logger = getLogger(__name__)
 
-Constructor = Callable[[], "cinnamon.configuration.Configuration"]
 T = TypeVar("T")
 
 __all__ = [
@@ -97,10 +96,6 @@ class RegistrationKey(Generic[T]):
     Compound key used for registration.
     """
 
-    # Declared for type checkers and IDEs. These are assigned through
-    # ``object.__setattr__`` in ``__init__`` to bypass the immutability guard in
-    # ``__setattr__``; without the annotations they are invisible to static
-    # analysis even though every caller reads them.
     name: str
     namespace: str
     tags: frozenset[str]
@@ -117,11 +112,7 @@ class RegistrationKey(Generic[T]):
     KEY_VALUE_SEPARATOR: str = "="
     ATTRIBUTE_SEPARATOR: str = "--"
     HIERARCHY_SEPARATOR: str = "."
-    MAX_TAGS_PER_LINE: int = 6
 
-    #: Parses the string form. Anchored on the attribute names rather than
-    #: splitting on ``--``: a tag may legitimately contain the separator, and
-    #: splitting cut ``['a--b']`` in half and then failed to evaluate it.
     _STRING_FORMAT = re.compile(
         r"name=(?P<name>.*?)"
         r"(?:--tags=(?P<tags>\[.*\]))?"
@@ -169,9 +160,7 @@ class RegistrationKey(Generic[T]):
 
         self.description = description
         self.metadata = metadata
-        # Copied, not aliased: ``from_variant`` passes the parent's set straight
-        # through, so sharing the object would make every key derived from a
-        # common ancestor mutate together.
+        # Copied, since ``from_variant`` passes the set of the parent key.
         self.special_tags = set(special_tags) if special_tags is not None else set()
 
         self._hash = hash(str(self))
@@ -312,12 +301,9 @@ class RegistrationKey(Generic[T]):
         return self.name == name
 
     def check_tags(self, tags: Tags) -> bool:
-        # ``self.tags`` is normalised to a frozenset in __init__ and is never
-        # None, so only the incoming value needs guarding.
         return tags is not None and self.tags == tags
 
     def check_namespace(self, namespace: str) -> bool:
-        # ``self.namespace`` defaults to "default" in __init__ and is never None.
         return namespace is not None and self.namespace == namespace
 
     def __eq__(self, other) -> bool:
@@ -365,7 +351,6 @@ class RegistrationKey(Generic[T]):
                 continue
 
             if isinstance(variant_value, RegistrationKey):
-                # The recursive approach of dag resolution ensures tag hierarchy
                 for tag in variant_value.tags:
                     variant_tags.append(f"{param_name}{self.HIERARCHY_SEPARATOR}{tag}")
             else:
@@ -533,11 +518,9 @@ class RegistrationKey(Generic[T]):
             tags=set(tags) if tags is not None else None,
         )
 
-    def to_pretty_string(self) -> str:
-        # batched() takes a chunk *size*, so pass the per-line budget directly;
-        # handing it the chunk count produced MAX_TAGS_PER_LINE lines of
-        # len(tags) / MAX_TAGS_PER_LINE tags each -- the transpose of the intent.
-        splits = batched(sorted(self.tags), RegistrationKey.MAX_TAGS_PER_LINE)
+    def to_pretty_string(self, tags_per_line: int = 6) -> str:
+        """The key over several lines, with at most *tags_per_line* tags on each."""
+        splits = batched(sorted(self.tags), tags_per_line)
         tags = "\n                      ".join(", ".join(item) for item in splits)
 
         return (
@@ -662,11 +645,9 @@ class BufferedClassRegistration(DeclarationSite):
         return self.configuration.default()
 
 
-#: The dependencies built for a component: none, all, or the named ones.
 BuildDependencies = Union[bool, AbstractSet[str]]
 
 
-#: What :meth:`Registry.build` resolves into a registration rather than calls.
 Buffered = Union[BufferedRegistration, BufferedClassRegistration]
 
 
@@ -715,9 +696,8 @@ def _buffer(registration: Buffered) -> None:
         )
 
 
-#: A registration key, or its canonical string form. Defined after the class so
-#: the alias holds the real type: a forward reference here cannot be resolved
-#: from other modules' namespaces, which broke the generated API docs.
+#: A registration key, or its canonical string form. Defined after the class, since
+#: the generated API documentation cannot resolve a forward reference.
 Registration = Union[RegistrationKey, str]
 
 
@@ -948,10 +928,6 @@ def setup(
             )
             return func(*args, **kwargs)
 
-        # ``__main__`` means this file is the script being run -- by path or by
-        # ``python -m``. Anywhere else the module has been imported, and running
-        # somebody's entry point as a side effect of importing their module
-        # would be indefensible.
         if func.__module__ == "__main__":
             wrapper()
 
@@ -1041,11 +1017,6 @@ class RuntimeValues:
 
     values: Dict[str, Any]
 
-    #: Everything else a ``Configuration`` offers -- its fields, its
-    #: validation, its analyzers -- belongs to the build that produced this
-    #: and is not carried. A process that installed a runtime can build
-    #: components and nothing else, which is all a worker does.
-
 
 class Registry:
     """
@@ -1067,22 +1038,7 @@ class Registry:
 
     _CONFIGURATION_FOLDER = "configurations"
 
-    #: Directory names the scan refuses to walk into.
-    #:
-    #: A project that installs itself into its own tree ends up with a second
-    #: copy of every registration script -- an editable install leaves
-    #: ``build/lib/configurations/``, an in-tree virtual environment carries
-    #: its dependencies' own ``configurations`` folders under
-    #: ``site-packages``. Walking either of them registers every key twice, or
-    #: maps a dependency's namespace to the project scanning it, and the
-    #: symptom arrives far from the cause: ``AlreadyRegisteredException`` on
-    #: whichever key ``rglob`` reached first, or ``Found duplicate namespace``
-    #: for a library the project merely depends on.
-    #:
-    #: None of those directories is ever a place a person keeps source, so
-    #: skipping them costs nothing and removes a class of failure that
-    #: otherwise has to be worked around by every project in turn -- with
-    #: ``--no-project``, or by keeping the environment outside the checkout.
+    #: Folders that hold installed or generated copies of registration scripts.
     _SKIPPED_FOLDERS = frozenset(
         {
             "build",
@@ -1115,17 +1071,11 @@ class Registry:
         )
 
     _REGISTRY: Dict[RegistrationKey[Any], ConfigurationInfo]
-    #: The value of every variant parameter of a key, its default included.
-    #: Kept beside the key rather than in its tags, so a key's string form and
-    #: identity stay what they were (issue #76).
+    #: The values of the variant parameters of each key, defaults included.
     _VARIANT_VALUES: Dict[RegistrationKey[Any], Dict[str, Any]]
-    #: The tags variant expansion added to a derived key, as opposed to the
-    #: tags its registration was given (issue #59).
+    #: The tags that variant expansion added to each derived key.
     _GENERATED_TAGS: Dict[RegistrationKey[Any], frozenset[str]]
-    #: Every key resolution rejected, with the reason. A combination whose
-    #: dependency is here is rejected in turn, at any depth. Kept on the
-    #: registry rather than in a caller's buffers, so every expansion and
-    #: resolution sees it, however it was called.
+    #: The keys that resolution rejected, each with its reason.
     _REJECTED: Dict[RegistrationKey[Any], str]
 
     _ROOT_KEY = RegistrationKey[Any](name="root", namespace="root")
@@ -1134,23 +1084,17 @@ class Registry:
     expanded: bool = False
 
     _EXP_MODULES: Set[Path]
-    #: The entries ``load_registrations`` added to ``sys.path``, with whether
-    #: each was appended rather than prepended. An external directory that is
-    #: a package adds nothing, so these are not the same as ``_EXP_MODULES``.
+    #: The entries added to ``sys.path``, with whether each was appended.
     _SYS_PATH_ENTRIES: List[Tuple[str, bool]]
-    #: Module names ``load_registrations`` put into ``sys.modules`` itself.
-    #: Only the configuration modules among these are forgotten again: a module
-    #: the caller imported, before or after the build, is the caller's, and
-    #: dropping it hands them a second copy of every class in it.
+    #: The modules imported while loading, and not by the caller.
     _LOADED_MODULES: Set[str]
     _MODULE_MAPPING: Dict[str, Path]
     _EXP_NAMESPACES: List[str]
 
     #: The directory whose registration scripts are running, if any.
     _LOADING_ROOT: Path | None = None
-    #: Every directory this process ever loaded. Not reset: a component module
-    #: outlives the build that imported it, and may shadow the same-named module
-    #: of a project built later.
+    #: Every directory this process loaded. Never reset, since a component module
+    #: outlives the build that imported it.
     _SEEN_ROOTS: Set[Path] = set()
 
     REGISTRATION_METHODS: Dict[str, Callable | Buffered]
@@ -1178,9 +1122,7 @@ class Registry:
         cls._DEPENDENCY_DAG = nx.DiGraph()
         cls._DEPENDENCY_DAG.add_node(cls._ROOT_KEY)
 
-    #: Every piece of class state ``initialize`` resets. Named once here so a
-    #: field added later cannot be left out of a rollback and quietly survive
-    #: one.
+    #: The state that ``initialize`` resets and ``snapshot`` saves.
     _RESETTABLE = (
         "_REGISTRY",
         "_VARIANT_VALUES",
@@ -1277,11 +1219,7 @@ class Registry:
         cls.initialize()
         cls._REGISTRY = {
             key: ConfigurationInfo(
-                # Cast rather than widen the field: `instantiate` reads
-                # `config.values` and nothing else, but every other caller of
-                # `ConfigurationInfo.config` is entitled to a real
-                # `Configuration`, and saying otherwise in the type would push
-                # this compromise into thirteen call sites that do not make it.
+                # ``instantiate`` reads only the ``values`` of a configuration.
                 config=cast(
                     cinnamon.configuration.Configuration,
                     RuntimeValues(values=dict(entry["values"])),
@@ -1307,8 +1245,7 @@ class Registry:
         for name, value in state.items():
             if name != "__sys_path__":
                 setattr(cls, name, value)
-        # Unconditionally: ``initialize`` took these off on the way into the
-        # build that then failed, so none of them is there to duplicate.
+        # ``initialize`` already removed these entries, so none is duplicated.
         prepended = [entry for entry, appended in state["__sys_path__"] if not appended]
         sys.path[:0] = prepended
         sys.path.extend(entry for entry, appended in state["__sys_path__"] if appended)
@@ -1318,19 +1255,14 @@ class Registry:
         """Undo what ``load_registrations`` did to the interpreter.
 
         Loading a project puts its root on ``sys.path`` and executing its
-        registration scripts leaves their packages in ``sys.modules``. Neither
-        was ever taken back out, so a second project's ``configurations``
-        resolved to the first one's -- the earlier ``sys.path`` entry wins, and
-        an already-imported namespace package keeps the ``__path__`` it was
-        found on. Two projects that both name a folder ``configurations`` is
-        not an unusual arrangement; it is the only arrangement.
+        registration scripts leaves their packages in ``sys.modules``. If they
+        stayed there, the ``configurations`` folder of a second project would
+        resolve to that of the first.
 
-        **Only what a load imported is forgotten.** Deciding by file location
-        alone drops modules the caller imported before the build, and a module
-        re-imported afterwards is a *second* class object: a component held
-        from before the reset then fails ``issubclass`` against its own class,
-        with a message naming one class twice. A library whose tests scan its
-        own package is exactly that arrangement.
+        **Only what a load imported is forgotten.** Importing again a module that
+        the caller imported before the build yields a *second* class object, and
+        a component held from before the reset then fails ``issubclass`` against
+        its own class.
 
         **And only configuration modules.** A registration script that imports
         its library puts that library's modules in ``sys.modules`` during the
@@ -1349,8 +1281,7 @@ class Registry:
         cache being thrown away.
         """
 
-        # ``initialize`` is also how the class sets itself up the first time,
-        # before there is anything to forget.
+        # The first ``initialize`` runs before these attributes exist.
         added = {entry for entry, _ in getattr(cls, "_SYS_PATH_ENTRIES", ())}
         sys.path[:] = [entry for entry in sys.path if entry not in added]
 
@@ -1360,10 +1291,8 @@ class Registry:
 
         def where_from(module) -> List[str]:
             located = [getattr(module, "__file__", None)]
-            # A namespace package's ``__path__`` recomputes itself from its
-            # parent's, so reading one whose parent is already gone raises
-            # ``KeyError``. Which is why the modules to drop are decided in one
-            # pass and dropped in another.
+            # Reading the ``__path__`` of a namespace package raises ``KeyError``
+            # once its parent is removed.
             try:
                 located.extend(getattr(module, "__path__", None) or [])
             except Exception:  # pragma: no cover - only a half-purged parent
@@ -1461,8 +1390,8 @@ class Registry:
             external_directories: external directories containing configurations.
 
         Returns:
-            valid_keys: a ``ResolutionInfo` containing valid ``RegistrationKey``
-            invalid_keys: a ``ResolutionInfo` containing invalid ``RegistrationKey``
+            valid_keys: the set of valid registration keys
+            invalid_keys: the set of invalid registration keys
 
         Raises:
             DuplicateNamespaceException: if two directories claim one
@@ -1476,11 +1405,6 @@ class Registry:
                 cinnamon APIs, only through manual edits to the graph.
         """
 
-        # A build starts by clearing everything, so a failure halfway through
-        # used to leave neither the old workspace nor a new one: a typo in one
-        # registration script of a second project destroyed the first, still
-        # valid, registry. The exception is re-raised either way; what changes
-        # is what the caller is holding when it arrives.
         previous = cls.snapshot()
         modules_before = dict(sys.modules)
         try:
@@ -1496,8 +1420,7 @@ class Registry:
             cls.restore(previous)
             raise
 
-        # dag_resolution already pruned the rejected keys that were never
-        # registered; the ones registered and now removed are left.
+        # ``dag_resolution`` already pruned the keys that were never registered.
         removed_registered = any(key in cls._REGISTRY for key in invalid_keys)
         cls._REGISTRY = {
             key: value for key, value in cls._REGISTRY.items() if key in valid_keys
@@ -1564,24 +1487,14 @@ class Registry:
             for config_folder in directory.rglob(Registry._CONFIGURATION_FOLDER):
                 if cls.is_skipped(config_folder, directory):
                     continue
-                # rglob, not glob: ``load_registrations`` executes every script
-                # under a configurations folder, nested ones included, so the
-                # namespace scan has to look just as deep or those namespaces
-                # are missing from the mapping.
+                # ``load_registrations`` executes nested scripts too.
                 for python_script in config_folder.rglob("*.py"):
                     if cls.is_skipped(python_script, directory):
                         continue
                     dir_namespaces = extractor.process(filename=python_script)
                     namespaces.extend(dir_namespaces)
                     for namespace in dir_namespaces:
-                        # ``update_namespaces`` refuses a namespace that is
-                        # already mapped, but it only ever sees what this loop
-                        # returns: two *external* directories claiming one
-                        # namespace were merged here first, the later one
-                        # overwriting the earlier, and the guard then had a
-                        # single entry to look at. Two folders inside one
-                        # directory map to that same directory and are not a
-                        # collision.
+                        # ``update_namespaces`` cannot see a clash within one call.
                         claimed = mapping.get(namespace)
                         if claimed is not None and claimed != directory:
                             raise DuplicateNamespaceException(
@@ -1619,8 +1532,7 @@ class Registry:
             directory = Path(directory)
             if not directory.exists() or not directory.is_dir():
                 raise InvalidDirectoryException(directory=directory)
-            # Absolute, as ``load`` makes the main directory: module files are
-            # absolute, and a relative root never contains one.
+            # Module files are absolute, and a relative root never contains one.
             resolved_directories.append(directory.resolve())
 
         return resolved_directories
@@ -1680,20 +1592,14 @@ class Registry:
             cls.add_to_sys_path(directory.as_posix(), append=False)
         else:
             name, parent = package
-            # The package must be importable for its scripts' relative and
-            # qualified imports to resolve. Appended, so that a checkout that is
-            # not installed still cannot shadow anything of the project.
+            # Appended, so that a checkout that is not installed cannot shadow
+            # the project.
             if locate_module(name.split(".")[0])[1] is not None:
                 cls.add_to_sys_path(parent.as_posix(), append=True)
 
         cls._EXP_MODULES.add(directory)
         cls._SEEN_ROOTS.add(directory)
 
-        # What ``sys.modules`` held before this project was executed. Anything
-        # that appears while the scripts run is this build's doing and is
-        # forgotten at the next reset; anything already here belongs to
-        # whoever imported it, and a library under its own scanned root --
-        # which is what a test suite scanning its package is -- must survive.
         already_imported = set(sys.modules)
 
         outer_root, cls._LOADING_ROOT = cls._LOADING_ROOT, directory
@@ -1714,25 +1620,10 @@ class Registry:
                 if cls._CONFIGURATION_FOLDER not in python_script.parts:
                     continue
 
-                # The same directories the namespace scan refuses to walk.
-                # Skipping them there and importing them here would register
-                # keys whose namespace nothing mapped.
                 if cls.is_skipped(python_script, directory):
                     continue
 
-                # Package-qualified, and derived from the path below
-                # ``directory`` -- which is already on ``sys.path``, two lines
-                # up. The name used to be ``python_script.name``, extension
-                # and all, so ``configurations/regs.py`` executed as a
-                # top-level module called ``regs.py``: ``__package__`` came out
-                # as ``regs``, and a relative import the namespace scanner
-                # follows quite happily --
-                #
-                #     from .keys import NAMESPACE
-                #
-                # -- died with ``No module named 'regs'``. The scan found the
-                # namespace and the build could not execute the file that
-                # declared it.
+                # Package-qualified, so that relative imports between scripts resolve.
                 module_name = ".".join(
                     python_script.relative_to(directory).with_suffix("").parts
                 )
@@ -1742,13 +1633,11 @@ class Registry:
                     name=module_name, location=python_script
                 )
 
-                # unreachable via rglob("*.py"); defensive guard kept for
-                # non-standard loaders and excluded from coverage.
+                # Unreachable for the ``.py`` files that ``rglob`` yields.
                 if spec is None or spec.loader is None:  # pragma: no cover
                     logger.error(f"Could not load {python_script}.")
                     raise RuntimeError(f"Could not load {python_script}.")
 
-                # import module and run registration methods
                 current_keys = set(cls.REGISTRATION_METHODS.keys())
 
                 try:
@@ -1806,8 +1695,6 @@ class Registry:
         )
         return registration_key in cls._DEPENDENCY_DAG
 
-    # DAG Resolution APIs
-
     @classmethod
     def check_registration_graph(cls) -> bool:
         """
@@ -1841,11 +1728,9 @@ class Registry:
                 disconnected nodes.
         """
 
-        # check if DAG is DAG
         if not nx.is_directed_acyclic_graph(cls._DEPENDENCY_DAG):
             raise NotADAGException(edges=cls._DEPENDENCY_DAG.edges)
 
-        # check if isolated nodes
         isolated_nodes = list(nx.isolates(cls._DEPENDENCY_DAG))
         if len(isolated_nodes) > 0 and len(cls._DEPENDENCY_DAG.nodes) > 1:
             raise DisconnectedGraphException(nodes=isolated_nodes)
@@ -1862,29 +1747,21 @@ class Registry:
         ``expand_configuration`` recurses into a key's dependencies, so reaching
         a parent before its children makes the recursion as deep as the longest
         chain in the project -- and Python's stack limit then caps that chain at
-        roughly 490 links.
-
-        That cap used to depend on the order modules happened to register in: the
-        same graph resolved when children were registered first (each expansion
-        finding its children already done, so nesting stayed shallow) and hit
-        ``RecursionError`` when parents came first. Taking the order from the
-        graph rather than from registration removes both the depth limit and the
-        dependence on something no user controls.
+        roughly 490 links. The order comes from the graph, so the order of
+        registration does not matter.
 
         Returns:
             valid_keys: the set of valid registration keys
-            invalid_keys:the set of invalid registration keys
+            invalid_keys: the set of invalid registration keys
         """
 
         cls.check_registration_graph()
 
-        # Variants expansion doesn't change the topology of the graph
         valid_key_buffer: Set[RegistrationKey[Any]] = set()
         invalid_key_buffer: Set[RegistrationKey[Any]] = set()
         logger.info(f"Resolving {len(cls._REGISTRY)} configurations...")
 
-        # Materialised before expanding: expansion adds variant nodes to the
-        # graph, and topological_sort is a generator over a live view.
+        # A list, since expansion adds nodes to the graph during the loop.
         order = list(nx.topological_sort(cls._DEPENDENCY_DAG))
         for key in reversed(order):
             if key == cls._ROOT_KEY:
@@ -1917,8 +1794,7 @@ class Registry:
         too, with that dependency's reason, however deep the dependency sits.
 
         Returns:
-            the key plus every variant key derived from it, valid or not. Up to
-            3.1.0 a first expansion returned only the valid keys.
+            the key plus every variant key derived from it, valid or not.
         """
         valid_key_buffer = valid_key_buffer if valid_key_buffer is not None else set()
         invalid_key_buffer = (
@@ -1928,14 +1804,12 @@ class Registry:
         config_info = cls.retrieve_configuration_info(registration_key=key)
         config = config_info.config
 
-        # Already expanded: return what the fresh path below returns.
         if config.expanded:
             return cls._expansion(key)
 
         # Every derived configuration has the same fields and component.
         binding_problem = cls._binding_problem(config_info)
 
-        # dependencies
         dependencies = config.dependencies
         for dependency_name, field in config.fields.items():
             if dependency_name not in dependencies:
@@ -1953,19 +1827,14 @@ class Registry:
                 )
 
             if shape is not DependencyShape.SCALAR:
-                # Container dependency. Every member is expanded so its own
-                # variants are registered and validated, but the field's variant
-                # list is left alone: a container field varies as a whole
-                # container, so injecting bare member keys here would make
-                # ``config.variants`` offer a single key where a list belongs.
+                # A container varies as a whole, so the variants of its members
+                # are not added to the field.
                 for candidate in [dependency, *declared_variants]:
                     for member in iter_dependency_keys(candidate):
                         expand(member)
                 continue
 
-            # Scalar dependency. When the child expands to more than itself, the
-            # extra keys become variants of this field, so the parent gains one
-            # variant per child variant.
+            # Each key derived from the dependency becomes a variant of this field.
             dependency_variants: Set[Any] = set()
             if dependency is not None:
                 dependency_variants |= expand(dependency)
@@ -1975,23 +1844,10 @@ class Registry:
                 for member in iter_dependency_keys(key_variant):
                     dependency_variants |= expand(member)
 
-            # Sorted, not ``list(set(...))``. Set iteration order varies with
-            # ``PYTHONHASHSEED``, so the variant *indexes* -- and therefore the
-            # ``variant-1`` / ``variant-2`` tags derived from them -- differed
-            # between two runs of the same project.
+            # Sorted, since the position of a variant can appear in its tag.
             config.meta[dependency_name].variants = sorted(dependency_variants, key=str)
 
-        # variants
-        #
-        # Two combinations deriving one key is a silent loss: the second
-        # registration was skipped, the second ``add_edge`` was a no-op, and
-        # the project came out with fewer keys than it declared and no way to
-        # tell. When the derived key equals the parent's own it is also a
-        # self-loop, which ``check_registration_graph`` cannot see because it
-        # runs before expansion.
-        # The parameters that vary, after dependency variants were added above.
-        # The base key holds their defaults and each derived key its own values,
-        # so a search can select a default value as well as any other.
+        # Read after the loop above, which adds the variants of dependencies.
         varied = [name for name in config.fields if config.meta[name].variants]
         if varied:
             cls._VARIANT_VALUES[key] = {name: getattr(config, name) for name in varied}
@@ -2025,9 +1881,8 @@ class Registry:
                 for name, value in dependencies.items()
             ]
 
-            # A combination using a dependency that was never registered is
-            # rejected before its copy is built: resolving it would need a
-            # configuration that does not exist, so it is not registered either.
+            # Resolving this combination would need a configuration that does not
+            # exist.
             unregistered = cls._rejected_dependency(
                 dependency_values, among=cls._unregistered
             )
@@ -2037,7 +1892,6 @@ class Registry:
                 )
                 continue
 
-            # A copy that fails pydantic validation is never registered.
             try:
                 variant_config = config.model_copy(
                     update=variant_info["values"], deep=True
@@ -2047,9 +1901,6 @@ class Registry:
                 continue
 
             if not Registry.in_registry(variant_key):
-                # The key already exists, so register under it rather than
-                # taking it apart into three fields for a callee that would
-                # rebuild it (issue #3).
                 cls.register_configuration_from_key(
                     config=variant_config,
                     registration_key=variant_key,
@@ -2060,9 +1911,7 @@ class Registry:
                 variant_config_info.root = config_info.root
                 variant_config_info.build_dependencies = config_info.build_dependencies
 
-            # A combination using a dependency that failed a condition is
-            # registered and rejected, as it was up to 3.1.0, but with the
-            # dependency's reason, however deep the dependency sits.
+            # Rejected after its registration, so that it can still be inspected.
             rejected = cls._rejected_dependency(dependency_values)
             if rejected is not None:
                 cls._reject_for_dependency(variant_key, rejected, invalid_key_buffer)
@@ -2106,8 +1955,7 @@ class Registry:
 
         config.expanded = True
 
-        # The same keys ``_expansion`` returns, without building a graph view:
-        # this call added exactly the variant edges in ``derived``.
+        # The keys that ``_expansion`` returns, without building a graph view.
         return set(derived) | {key}
 
     @classmethod
@@ -2160,14 +2008,10 @@ class Registry:
     ) -> RegistrationKey[Any] | None:
         """The first rejected key among *dependency_values*, if any.
 
-        Checking conditions alone does not reach this far: a parent's conditions
-        see its dependencies resolved one level deep, so a key rejected two
-        levels down left every ancestor above the first one valid, and
-        ``build`` then removed a dependency that a valid key still named.
-        Dependencies are expanded before their parents, so the record is
-        complete by the time a parent is checked. The caller passes the values
-        of the dependency fields, which it already knows, because computing
-        ``Configuration.dependencies`` again for every key was measurable.
+        The conditions of a parent see its dependencies resolved one level deep,
+        so they do not reach a key rejected two levels down. Dependencies are
+        expanded before their parents, so the record is complete by the time a
+        parent is checked.
 
         Args:
             dependency_values: the values of the dependency fields.
@@ -2210,14 +2054,10 @@ class Registry:
 
         Invalid keys are included on purpose: a parent derives one combination
         per key its dependency expands to, and a combination using an invalid
-        key is rejected with that key's reason. Returning only the valid keys
-        from a first expansion, and every key from a cached one, made a parent's
-        combinations depend on whether its dependency had been expanded before.
+        key is rejected with that key's reason.
 
-        Only "variant" edges count. Taking every out-edge also swept in the
-        "child" edges to the key's dependencies, so a caller received another
-        configuration's key as though it were an alternative to this one, and
-        generated a spurious parent variant from it.
+        Only "variant" edges count, since "child" edges lead to dependencies,
+        which are not alternatives to the key.
         """
         return {
             child
@@ -2257,10 +2097,6 @@ class Registry:
                 ]
                 if len(kept) != len(variants):
                     config.meta[name].variants = kept
-
-    # Registration APIs
-
-    # Component
 
     @classmethod
     def from_key(
@@ -2326,8 +2162,8 @@ class Registry:
         """Raise if the component module of *config_info* is another project's.
 
         Python keeps one module per name. When two projects hold a component
-        module of the same name, the second one silently received the class of
-        the first.
+        module of the same name, the second one would receive the class of the
+        first.
         """
         if config_info.root is None:
             return
@@ -2341,9 +2177,8 @@ class Registry:
             if loaded is None or expected is None:
                 continue
             loaded_file = Path(loaded).resolve()
-            # Only the module of another project is a conflict. A copy elsewhere,
-            # such as the installed version of the scanned library, is a choice
-            # of the caller.
+            # A copy outside every loaded project, such as an installed library, is
+            # a choice of the caller.
             if loaded_file != Path(expected).resolve() and any(
                 loaded_file.is_relative_to(root.resolve()) for root in cls._SEEN_ROOTS
             ):
@@ -2384,13 +2219,16 @@ class Registry:
             attributes are returned without them.
 
         Raises:
-            ``InvalidConfigurationTypeException``: if there's a mismatch between
-                the ``Configuration`` class used during registration and the type of the
-              built ``Configuration`` instance using the registered
-            ``constructor`` method (see ``ConfigurationInfo`` arguments).
+            ``NotExpandedException``: if the dependency DAG has not been expanded.
+
+            ``NotRegisteredException``: if no configuration is registered under
+                the key.
 
             ``NotBoundException``: if the ``Configuration`` is not bound to
                 any component.
+
+            ``TypeError``: if the component is not a subclass of
+                ``expected_type``.
         """
         if not cls.expanded:
             raise NotExpandedException()
@@ -2430,19 +2268,8 @@ class Registry:
         }
         component = component_class(**component_args, **build_args)
 
-        # A built component is otherwise anonymous: it holds the values its
-        # configuration carried, but nothing that says which key produced it or
-        # what the caller overrode. Both are needed to write down a run that can
-        # be repeated, and this is the only place that has the component and the
-        # key at the same time. Components that cannot hold attributes (``__slots__``,
-        # a restricted ``__setattr__``) are left as they are: failing to annotate
-        # a component is not a reason to fail building it. Both refusals reject
-        # the first assignment, so a component is annotated with both attributes
-        # or with neither.
-        #
-        # The copy is shallow on purpose: these are the objects the constructor
-        # was handed, and a deep copy would record something other than what was
-        # built -- when it could be copied at all.
+        # A component that refuses attributes, for instance because of
+        # ``__slots__``, is returned without them.
         try:
             component.registration_key = registration_key
             component.build_args = dict(build_args)
@@ -2450,8 +2277,6 @@ class Registry:
             pass
 
         return component
-
-    # Configuration
 
     @classmethod
     def register_configuration(
@@ -2491,7 +2316,7 @@ class Registry:
             the registered ``ConfigurationInfo``.
 
         Raises:
-            ``NotExpandedException``: if the dependency DAG has not been expanded yet.
+            ``AlreadyExpandedException``: if the dependency DAG has been expanded.
 
             ``AlreadyRegisteredException``: if the ``RegistrationKey`` is already used
 
@@ -2524,18 +2349,12 @@ class Registry:
         """
         Register a ``Configuration`` under a key you already hold.
 
-        ``register_configuration`` takes ``name``, ``namespace`` and ``tags`` and
-        assembles the key itself, which is right when that is what you have.
-        Resolution is the other case: ``expand_configuration`` derives a variant
-        key with ``key.from_variant(...)`` and then had to take it apart into
-        three fields for a callee that put them straight back together.
+        Resolution uses it for the keys it derives. Registering a key a project
+        declared goes through ``register_configuration(key=...)`` instead, which
+        copies it.
 
-        Registering a key a project declared goes through
-        ``register_configuration(key=...)`` instead, which copies it.
-
-        The key is used **as given**, not copied. It therefore keeps whatever
-        ``description`` and ``special_tags`` it arrived with, where the
-        rebuilt key lost them and started from empty.
+        The key is used **as given**, not copied. It therefore keeps the
+        ``description`` and ``special_tags`` it arrived with.
 
         Args:
             config: the ``Configuration`` instance to register.
@@ -2581,11 +2400,9 @@ class Registry:
 
         namespace = registration_key.namespace
 
-        # Check if already registered
         if cls.in_registry(registration_key=registration_key):
             raise AlreadyRegisteredException(registration_key=registration_key)
 
-        # Store configuration in registry
         cls._REGISTRY[registration_key] = ConfigurationInfo(
             config=config,
             component=component,
@@ -2596,21 +2413,13 @@ class Registry:
         if run_method is not None:
             registration_key.special_tags.add("__runnable")
 
-        # Add to dependency graph
         cls._DEPENDENCY_DAG.add_node(registration_key)
         if not len(cls._DEPENDENCY_DAG.in_edges(registration_key)):
             cls._DEPENDENCY_DAG.add_edge(cls._ROOT_KEY, registration_key, type="child")
 
-        # include dependencies
         for dependency_name, dependency in config.dependencies.items():
-            # A dependency field holds a key, a list of them, or a dict of
-            # them -- and each declared variant is a whole value of that same
-            # shape. Every key reachable from any of them becomes a child edge.
             declared_variants = config.meta[dependency_name].variants
 
-            # The field's own value has to reference registrations. A nested
-            # Configuration instance, or any other stray value, cannot become a
-            # DAG edge -- say so here rather than dropping it silently.
             for member in dependency_members(dependency):
                 if not isinstance(member, RegistrationKey):
                     raise TypeError(
@@ -2619,8 +2428,7 @@ class Registry:
                         f"expected."
                     )
 
-            # Declared variants stay lenient: Param(variants=[...]) may mix
-            # keys with plain sentinel values, and only the keys are nodes.
+            # Variants may mix keys with plain values.
             for dep in itertools.chain.from_iterable(
                 iter_dependency_keys(candidate)
                 for candidate in [dependency, *declared_variants]
@@ -2665,10 +2473,6 @@ class Registry:
             return Registry.retrieve_configuration(registration_key=dependency_key)
 
         def resolve_variant(dependency_key: RegistrationKey[Any]) -> Any:
-            # A dependency variant rejected before registration has no
-            # configuration; expand_configuration rejects the combinations using
-            # it, so it stays a key here rather than stopping resolution. Any
-            # other unregistered key still raises NotRegisteredException.
             if Registry._unregistered(dependency_key):
                 return dependency_key
             return resolve(dependency_key)
@@ -2676,9 +2480,7 @@ class Registry:
         for dependency_name, dependency in config.dependencies.items():
             resolved = map_dependency_keys(dependency, resolve)
             if resolved is not dependency:
-                # A resolved field holds configurations where its annotation says
-                # keys, so assignment validation would reject it. The copy is
-                # internal and never reaches a component.
+                # Assignment validation rejects a configuration in a key field.
                 object.__setattr__(config, dependency_name, resolved)
 
             config.meta[dependency_name].variants = [

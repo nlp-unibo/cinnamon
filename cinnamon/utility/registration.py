@@ -23,8 +23,6 @@ __all__ = [
 ]
 
 
-# An AbstractSet so that both set and frozenset satisfy it: RegistrationKey
-# normalises its tags to a frozenset, which is not a Set[str].
 Tags = Optional[AbstractSet[str]]
 
 TAGGABLE_TYPES = [str, int, float, bool, types.NoneType, Enum]
@@ -53,18 +51,8 @@ class NamespaceExtractor(ast.NodeVisitor):
     they name; nothing is executed, and nothing needs to be importable yet.
 
     Anything computed at runtime cannot be read without executing the module,
-    and is skipped rather than guessed at: the previous implementation took the
-    text after ``namespace=`` and would record the string ``"NAMESPACE"`` as
-    though it were a real namespace.
+    and is skipped rather than guessed at.
     """
-
-    REGISTER_DECORATOR = "register"
-    REGISTER_METHOD_DECORATOR = "register_method"
-    REGISTER_CLASS_DECORATOR = "register_class"
-    REGISTRATION_CALLS = frozenset({"register_configuration"})
-    NAMESPACE_CLASS = "Namespace"
-    KEY_METHOD = "key"
-    KEY_CLASS = "RegistrationKey"
 
     def __init__(self):
         self.namespaces: List[str] = []
@@ -75,8 +63,6 @@ class NamespaceExtractor(ast.NodeVisitor):
         self._filename: Path = Path()
 
     def process(self, filename: Path) -> List[str]:
-        # Reset: one extractor instance is reused for every file in a build, and
-        # a flag left set by one module used to leak into the next.
         self.register_flag = False
         self.namespaces = []
         self._filename = filename
@@ -121,7 +107,7 @@ class NamespaceExtractor(ast.NodeVisitor):
             value = getattr(node, "value", None)
             if (
                 isinstance(value, ast.Call)
-                and cls._called_name(value) == cls.NAMESPACE_CLASS
+                and cls._called_name(value) == "Namespace"
                 and value.args
             ):
                 value = value.args[0]
@@ -149,9 +135,7 @@ class NamespaceExtractor(ast.NodeVisitor):
         parts = module.split(".") if module else []
         roots = list(filename.parents)
         if level:
-            # A relative import names one directory: one dot is the importing
-            # file's own, each further dot one higher. Slicing rather than
-            # indexing keeps a dot count past the filesystem root harmless.
+            # One dot names the folder of the file, and each further dot one higher.
             roots = roots[level - 1 : level]
 
         for root in roots:
@@ -223,11 +207,11 @@ class NamespaceExtractor(ast.NodeVisitor):
         function = value.func
         if (
             isinstance(function, ast.Attribute)
-            and function.attr == self.KEY_METHOD
+            and function.attr == "key"
             and isinstance(function.value, ast.Name)
         ):
             return self._namespace(function.value, filename, bindings)
-        if self._called_name(value) == self.KEY_CLASS:
+        if self._called_name(value) == "RegistrationKey":
             for keyword in value.keywords:
                 if keyword.arg == "namespace":
                     return self._namespace(keyword.value, filename, bindings)
@@ -263,21 +247,17 @@ class NamespaceExtractor(ast.NodeVisitor):
         return None
 
     def visit_FunctionDef(self, node):
-        # Saved and restored so the flag describes *this* function only, rather
-        # than everything the visitor happens to reach afterwards.
         previous_flag = self.register_flag
         self.register_flag = False
 
         for decorator in node.decorator_list:
             name = self._called_name(decorator)
 
-            if name == self.REGISTER_METHOD_DECORATOR and isinstance(
-                decorator, ast.Call
-            ):
+            if name == "register_method" and isinstance(decorator, ast.Call):
                 self._registered_namespace(decorator)
                 break
 
-            if name == self.REGISTER_DECORATOR:
+            if name == "register":
                 self.register_flag = True
                 break
 
@@ -287,13 +267,8 @@ class NamespaceExtractor(ast.NodeVisitor):
     visit_AsyncFunctionDef = visit_FunctionDef
 
     def visit_ClassDef(self, node):
-        # ``register_class`` puts the registration on the class rather than on
-        # a method of it, so the namespace is read here. Without this a
-        # directory whose configurations all use the class decorator scans as
-        # registering no namespace at all, and every key referring into it from
-        # another directory fails to resolve.
         for decorator in node.decorator_list:
-            if self._called_name(decorator) == self.REGISTER_CLASS_DECORATOR and (
+            if self._called_name(decorator) == "register_class" and (
                 isinstance(decorator, ast.Call)
             ):
                 self._registered_namespace(decorator)
@@ -302,10 +277,7 @@ class NamespaceExtractor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node):
-        # Only registration calls carry a namespace. Reading every call with
-        # keywords meant a Param(description=...) inside a @register function
-        # raised IndexError on the missing namespace.
-        if self.register_flag and self._called_name(node) in self.REGISTRATION_CALLS:
+        if self.register_flag and self._called_name(node) == "register_configuration":
             self._registered_namespace(node)
         self.generic_visit(node)
 
@@ -331,9 +303,8 @@ def match_namespace(namespace: str, namespaces: Optional[Union[List[str], str]] 
 def match_tags(a_tags: AbstractSet[str], b_tags: Tags) -> bool:
     """Whether ``a_tags`` holds every tag of ``b_tags``; ``None`` filters nothing.
 
-    ``None`` inside the set used to act as a wildcard that also admitted
-    tagged keys. It is refused instead: an untagged search is
-    ``Registry.retrieve_keys(untagged=True)`` (issue #59).
+    ``None`` inside the set is refused: an untagged search is
+    ``Registry.retrieve_keys(untagged=True)``.
     """
     if b_tags is None:
         return True
@@ -371,8 +342,7 @@ def import_class_from_string(path: str) -> type:
             target = getattr(target, attribute)
         return target
 
-    # Nothing was importable: re-raise the failure for the natural split, whose
-    # message names the module the caller most likely meant.
+    # Raises the error that names the module the caller most likely meant.
     return getattr(importlib.import_module(".".join(segments[:-1])), segments[-1])
 
 
@@ -413,9 +383,7 @@ def locate_module(
 
         origin = spec.origin
         if spec.submodule_search_locations is None:
-            # A plain module: nothing further can be nested inside it. Passing
-            # ``None`` back to PathFinder would restart at sys.path and could
-            # mistake an unrelated top-level module for this module's child.
+            # Nothing can be nested inside a plain module.
             if index < len(segments) - 1:
                 return None, ".".join(segments[: index + 2])
             search = None

@@ -22,9 +22,6 @@ MODEL = RegistrationKey(name="model", tags={"svc"}, namespace="models")
 REGISTERED = [TOKENIZER, LOADER_IMDB, LOADER_IMDB_V2, LOADER_SST2, MODEL]
 
 
-# -- similarity -------------------------------------------------------------
-
-
 def test_similarity_ignores_case_mismatch():
     """SequenceMatcher scores 'IMDB' against 'imdb' as zero; we must not."""
     assert similarity("IMDB", "imdb") == 1.0
@@ -38,9 +35,6 @@ def test_similarity_still_separates_unrelated_strings():
 def test_closest_string_returns_none_when_nothing_is_close():
     assert closest_string("imbd", ["imdb", "sst2"]) == "imdb"
     assert closest_string("zzzz", ["imdb", "sst2"]) is None
-
-
-# -- explanations -----------------------------------------------------------
 
 
 def test_describe_difference_names_the_component_that_differs():
@@ -67,9 +61,6 @@ def test_describe_difference_of_an_identical_key():
     assert describe_difference(LOADER_IMDB, LOADER_IMDB) == "identical"
 
 
-# -- ranking ----------------------------------------------------------------
-
-
 def test_name_typo_is_the_top_suggestion():
     target = RegistrationKey(name="tokeniser", namespace=NAMESPACE)
     assert suggest_keys(target, REGISTERED)[0].key == TOKENIZER
@@ -81,7 +72,6 @@ def test_tag_typo_ranks_the_closest_tag_set_first():
 
     assert ranked[0].key == LOADER_IMDB
     assert ranked[0].reason == "tag 'imbd' -> 'imdb'"
-    # every same-name key is offered, ordered by closeness
     assert [suggestion.key for suggestion in ranked] == [
         LOADER_IMDB,
         LOADER_IMDB_V2,
@@ -114,6 +104,19 @@ def test_suggestion_limit_is_honoured():
     assert len(suggest_keys(target, REGISTERED, limit=1)) == 1
 
 
+def test_the_thresholds_are_arguments():
+    target = RegistrationKey(name="loader", tags={"x"}, namespace="aaa")
+    candidate = RegistrationKey(name="loaded", tags={"y"}, namespace="zzz")
+
+    (suggestion,) = suggest_keys(target, [candidate], minimum_score=0)
+    assert suggestion.key == candidate
+    assert not suggest_keys(
+        target, [candidate], minimum_score=0, minimum_name_similarity=0.9
+    )
+    assert closest_string("imbd", ["imdb"]) == "imdb"
+    assert closest_string("imbd", ["imdb"], threshold=0.8) is None
+
+
 def test_suggestion_renders_key_and_reason():
     suggestion = KeySuggestion(key=TOKENIZER, score=0.9, reason="name differs")
     assert str(suggestion) == f"{TOKENIZER} (name differs)"
@@ -124,5 +127,5 @@ def test_a_similar_name_alone_is_not_enough():
     target = RegistrationKey(name="loader", tags={"x"}, namespace="aaa")
     candidate = RegistrationKey(name="loaded", tags={"y"}, namespace="zzz")
 
-    assert similarity("loader", "loaded") > 0.6  # passes the name veto
-    assert suggest_keys(target, [candidate]) == []  # but not the score threshold
+    assert similarity("loader", "loaded") > 0.6
+    assert suggest_keys(target, [candidate]) == []

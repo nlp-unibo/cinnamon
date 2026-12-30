@@ -60,7 +60,6 @@ def test_tutorial_project_layout_builds(reset_registry):
 
     assert invalid_keys == set()
     names = sorted(key.name for key in valid_keys)
-    # two declarations, four registrations: the strategy's variant propagates
     assert names == ["strategy", "strategy", "summariser", "summariser"]
     assert len(Registry.retrieve_runnable_keys()) == 2
 
@@ -78,18 +77,11 @@ def test_tutorial_project_runs_end_to_end(reset_registry):
     """The runnable component produces a summary, not just a graph."""
     Registry.build(directory=TUTORIAL / "07_project_layout")
 
-    key = next(
-        key
-        for key in Registry.retrieve_runnable_keys()
-        if not key.tags  # the default configuration
-    )
+    key = next(key for key in Registry.retrieve_runnable_keys() if not key.tags)
     summary = Registry.from_key(key).run()
 
     assert summary.endswith(".")
-    assert summary.count(".") == 1  # the default keeps one sentence
-
-
-# -- the scikit-learn example ------------------------------------------------
+    assert summary.count(".") == 1
 
 
 def test_examples_build(reset_registry):
@@ -150,8 +142,6 @@ def test_example_demos_use_a_live_api(reset_registry):
         for match in re.finditer(r"(\w+)\.instantiate\(", source)
     }
 
-    # Registry.instantiate is the live API; anything else calling .instantiate
-    # is a component class, and that classmethod no longer exists.
     assert callers <= {"Registry"}, (
         f"{sorted(callers - {'Registry'})} call .instantiate, but "
         f"Component.instantiate was removed with the Component base class. "

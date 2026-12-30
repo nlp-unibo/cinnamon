@@ -291,9 +291,6 @@ def test_the_benchmark_script_runs():
     assert "worst error against the model" in result.stdout
 
 
-# -- resolution order is taken from the graph, not from registration --
-
-
 def _mixed_graph_specs() -> list:
     """A graph with a chain, variants, a container and a shared child.
 

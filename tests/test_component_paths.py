@@ -42,9 +42,6 @@ class Leaf(Configuration):
     x: int = 1
 
 
-# -- locating modules without importing -------------------------------------
-
-
 def test_locate_module_finds_a_package_without_importing_it():
     """The point of the exercise: no module code runs."""
     sys.modules.pop("html.parser", None)
@@ -77,9 +74,6 @@ def test_plain_module_does_not_resolve_a_same_named_top_level_module(
     assert locate_module("leaf.deeper")[1] == "leaf.deeper"
 
 
-# -- importing, including nested classes ------------------------------------
-
-
 def test_import_class_from_string_handles_a_flat_path():
     assert import_class_from_string(f"{__name__}.Simple") is Simple
 
@@ -110,9 +104,6 @@ def test_import_class_from_string_preserves_an_internal_import_error(
 
     with pytest.raises(ModuleNotFoundError, match="missing_component_dependency"):
         import_class_from_string("broken_component.model.Component")
-
-
-# -- the shallow path check -------------------------------------------------
 
 
 def test_shallow_check_accepts_a_resolvable_path():
@@ -149,9 +140,6 @@ def test_shallow_check_never_imports_the_component():
     assert "html.parser" not in sys.modules
 
 
-# -- analyze_registry(deep=...) ---------------------------------------------
-
-
 def _register(name, component):
     Registry.register_configuration(
         config=Leaf(), name=name, namespace=NAMESPACE, component=component
@@ -172,7 +160,7 @@ def test_shallow_analysis_flags_a_bad_path(reset_registry):
 def test_shallow_analysis_skips_signature_checking(reset_registry):
     """A field the component cannot accept is a deep-only finding."""
     Registry.register_configuration(
-        config=Leaf(),  # declares `x`; Simple accepts `x`, so add a stray field
+        config=Leaf(),
         name="mismatch",
         namespace=NAMESPACE,
         component=f"{__name__}.NoArgs",
@@ -189,9 +177,6 @@ def test_shallow_analysis_skips_signature_checking(reset_registry):
 class NoArgs:
     def __init__(self):
         pass
-
-
-# -- the lightweight-field rule ---------------------------------------------
 
 
 class Heavy:
@@ -211,7 +196,6 @@ def test_a_component_typed_field_is_refused_with_cinnamon_s_reasoning():
     message = str(raised.value)
     assert "Field 'model'" in message
     assert "Leaky" in message
-    # the point of intercepting at all: say why, not just what
     assert "they do not hold it" in message
     assert "RegistrationKey" in message
 
@@ -232,9 +216,6 @@ def test_ordinary_configurations_are_unaffected():
         label: str = "x"
 
     assert Fine().model_dump() == {"alpha": 1.0, "label": "x"}
-
-
-# -- the interception machinery itself --------------------------------------
 
 
 def test_field_name_is_recovered_from_eager_annotations():
@@ -311,12 +292,9 @@ def test_namespace_packages_resolve(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(tmp_path))
 
     origin, missing = locate_module("nspkg")
-    assert (origin, missing) == (None, None)  # found, no file
+    assert (origin, missing) == (None, None)
 
     assert _check_component_path("nspkg.inner.mod.Thing") == ([], [])
-
-
-# -- the class name inside a resolved module --------------------------------
 
 
 def _module(tmp_path, monkeypatch, source):
@@ -390,8 +368,6 @@ def test_shallow_check_does_not_judge_a_module_without_source(monkeypatch):
 
     assert _check_component_path("ext.NoSuchThing") == ([], [])
 
-
-# -- the type parameter of a key --------------------------------------------
 
 KEY_SHAPES = """
 from typing import TYPE_CHECKING, Dict, List, Optional

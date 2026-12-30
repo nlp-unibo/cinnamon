@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: MIT
 __version__ = "4.0.1"
 
-# Re-exported so ``from cinnamon import Configuration, Registry`` works. Each
-# module's ``__all__`` decides what is public, so this list cannot drift.
 from cinnamon import configuration, registry  # noqa: E402
 from cinnamon.configuration import *  # noqa: E402, F403
 from cinnamon.registry import *  # noqa: E402, F403

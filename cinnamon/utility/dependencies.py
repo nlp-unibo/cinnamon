@@ -57,8 +57,7 @@ class DependencyShape(Enum):
 
 
 def _dependency_types() -> tuple[type, ...]:
-    # Resolved lazily: registry and configuration import each other, so the
-    # concrete classes are not available while this module is first imported.
+    # Resolved lazily, since registry and configuration import each other.
     return (
         cinnamon.registry.RegistrationKey,
         cinnamon.configuration.Configuration,
@@ -101,9 +100,7 @@ def _shape_from_annotation(annotation: Any, field_name: str) -> DependencyShape 
     args = typing.get_args(annotation)
 
     if origin in (typing.Union, types.UnionType):
-        # Optional[X] and genuine unions alike: the first member that looks like
-        # a dependency decides. A concrete value, when there is one, overrides
-        # this via _shape_from_value.
+        # The first member that is a dependency decides.
         for arg in args:
             if arg is type(None):
                 continue
@@ -150,7 +147,6 @@ def _shape_from_value(value: Any, field_name: str) -> DependencyShape | None:
         if _shape_from_value(item, field_name=field_name) is not None:
             raise _nested_error(field_name, type(value))
 
-    # Empty, or holding no keys at all: the annotation decides.
     return None
 
 

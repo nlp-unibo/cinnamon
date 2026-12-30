@@ -9,9 +9,7 @@ from InquirerPy.separator import Separator
 
 import cinnamon.registry
 
-# Sentinels returned as Choice *values*. InquirerPy hands back the value of the
-# selected choice, never its display name, so control options must be
-# distinguished by value -- comparing against the label silently never matches.
+# InquirerPy returns the value of a choice, and not its name.
 CANCEL = "__cancel__"
 GO_BACK = "__go_back__"
 PROCEED = "__proceed__"
@@ -65,7 +63,6 @@ def filter_keys(
 def select_namespace(keys: List["cinnamon.registry.RegistrationKey"]):
     namespaces = set([key.namespace for key in keys])
 
-    # Namespace
     if len(namespaces) > 1:
         selected_namespace = inquirer.select(
             message=f"Select a namespace (total = {len(namespaces)})",
@@ -83,7 +80,6 @@ def select_namespace(keys: List["cinnamon.registry.RegistrationKey"]):
 
 
 def select_name(keys: List["cinnamon.registry.RegistrationKey"]):
-    # Name
     names = set([key.name for key in keys])
 
     selected_name = inquirer.select(
@@ -116,12 +112,9 @@ def select_tags(keys: List["cinnamon.registry.RegistrationKey"]):
         if add_go_back:
             choices.insert(0, Choice(value=GO_BACK, name="Go back"))
 
-        # Always offered: with no tags picked it means "do not filter by tag".
-        # Gating it on a non-empty selection stranded anyone who backed out of
-        # their last tag -- their only remaining option was to cancel.
+        # Always offered: without a tag, it filters nothing.
         choices.insert(0, Choice(value=PROCEED, name="Proceed"))
-        # Only before a tag is picked: a key carrying a picked tag has a user
-        # tag by definition, so the filter could only ever empty the list.
+        # A key with a selected tag is never untagged.
         if not selected_tags:
             choices.insert(
                 1, Choice(value=UNTAGGED, name="No user tags (variant tags ignored)")
@@ -168,9 +161,7 @@ def select_keys(
 ) -> List["cinnamon.registry.RegistrationKey"]:
     selected_tags = selected_tags if selected_tags is not None else set()
 
-    # Choice values index into `ordered`, so the returned keys must be looked up
-    # in that same list -- indexing back into `keys` returns the wrong entries
-    # whenever the two orders differ.
+    # Choice values index into this list.
     ordered = sorted(keys, key=lambda item: item.name)
 
     selected_indexes = inquirer.checkbox(

@@ -64,7 +64,6 @@ def test_add_condition_conflicting_name():
     with pytest.warns(RuntimeWarning):
         config.add_condition(name="x", condition=lambda c: c.x > 100)
 
-    # the second condition won, so validation against x=5 now fails
     assert len(config._conditions) == 1
     assert config.validate_conditions(strict=False).passed is False
 
@@ -197,9 +196,6 @@ def test_configuration_with_multiple_variant_keys():
             )
 
 
-# -- has_at_least_two_variants --
-
-
 def test_has_at_least_two_variants_two_fields():
     config = ConfigWithMultipleVariants.default()
     assert config.has_at_least_two_variants is True
@@ -208,9 +204,6 @@ def test_has_at_least_two_variants_two_fields():
 def test_has_at_least_two_variants_single_field():
     config = ConfigWithVariants.default()
     assert config.has_at_least_two_variants is False
-
-
-# -- FieldMetaProxy error paths --
 
 
 def test_meta_bracket_missing_field_raises():
@@ -225,20 +218,13 @@ def test_meta_attribute_missing_field_raises():
         config.meta.nope
 
 
-# -- MetaDescriptor class-level access --
-
-
 def test_meta_class_context_variants():
-    # Class context (instance is None): owner.model_fields is used.
     assert ConfigWithVariants.meta.x.variants == [2, 3]
 
 
 def test_meta_class_context_missing_field_raises():
     with pytest.raises(AttributeError):
         ConfigWithVariants.meta.nope
-
-
-# -- Configuration.retrieve type mismatch --
 
 
 def test_retrieve_type_mismatch_raises(reset_registry):
@@ -251,9 +237,6 @@ def test_retrieve_type_mismatch_raises(reset_registry):
     )
     with pytest.raises(RuntimeError):
         BaseConfig.retrieve(name="x", namespace="testing")
-
-
-# -- validate_variants: default value also in variants --
 
 
 def test_validate_variants_default_in_variants_raises():
@@ -281,9 +264,6 @@ def test_validate_variants_required_field_skipped():
     assert config.x == 1
 
 
-# -- validate_conditions nested early-return with strict=False --
-
-
 def test_validate_nested_failure_returns_child_result(reset_registry):
     """
     When a child dependency fails and ``strict=False``, the result of the
@@ -296,10 +276,7 @@ def test_validate_nested_failure_returns_child_result(reset_registry):
 
     result = parent.validate_conditions(strict=False)
     assert result.passed is False
-    assert result.source == "BaseConfig"  # child failing first, early-return
-
-
-# -- ParamMeta / FieldMetaProxy leftovers --
+    assert result.source == "BaseConfig"
 
 
 def test_param_meta_call_no_op():
@@ -321,9 +298,6 @@ def test_meta_class_context_none_schema_extra():
     meta = BaseConfig.meta.x
     assert meta.variants == []
     assert BaseConfig.model_fields["x"].json_schema_extra is not None
-
-
-# -- dependency detection --
 
 
 def test_list_and_dict_of_keys_are_dependencies():
@@ -634,10 +608,8 @@ def test_a_decorated_condition_is_inherited_and_replaced_by_name():
     ]
     assert not SmallConfig(num_heads=5).validate_conditions(strict=False).passed
     assert not SmallConfig(hidden_size=64).validate_conditions(strict=False).passed
-    # Replaced without the decorator, and still evaluated.
     assert AnyHeadsConfig(num_heads=5).validate_conditions(strict=False).passed
     assert not AnyHeadsConfig(num_heads=7).validate_conditions(strict=False).passed
-    # The parent is untouched.
     assert not HeadsConfig(num_heads=5).validate_conditions(strict=False).passed
 
 

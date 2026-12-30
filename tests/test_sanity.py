@@ -12,8 +12,6 @@ from cinnamon.utility.sanity import (
     time_it,
 )
 
-# -- check_directory --
-
 
 def test_check_directory_existing_dir(tmp_path):
     assert check_directory(tmp_path) == tmp_path.resolve()
@@ -34,9 +32,6 @@ def test_check_directory_file_not_dir(tmp_path):
     f.write_text("x")
     with pytest.raises(NotADirectoryError):
         check_directory(f)
-
-
-# -- check_external_json_path --
 
 
 def test_check_external_json_path_valid(tmp_path):
@@ -107,9 +102,6 @@ def test_check_external_json_path_invalid_json(tmp_path):
         check_external_json_path(bad)
 
 
-# -- time_it --
-
-
 def test_time_it_decorator():
     calls = []
 
@@ -120,7 +112,6 @@ def test_time_it_decorator():
 
     assert target() == 42
     assert len(calls) == 1
-    # identity preserved so introspection/logging still see the real name
     assert target.__name__ == "target"
     assert hasattr(target, "__wrapped__")
 

@@ -63,8 +63,7 @@ def _get_component_signature(component_path: str) -> _ComponentSignature:
 def _signature_of(component_cls: type, component_path: str) -> _ComponentSignature:
     """Inspect the ``__init__`` of an imported component."""
     try:
-        # component_cls is a class object; mypy reads the attribute access as
-        # an instance lookup and warns about subclass variance.
+        # mypy reads this access as an instance lookup.
         init_sig = inspect.signature(component_cls.__init__)  # type: ignore[misc]
     except (TypeError, ValueError) as exc:
         raise RuntimeError(
@@ -86,10 +85,7 @@ def _signature_of(component_cls: type, component_path: str) -> _ComponentSignatu
             accepts_var_args = True
             continue
         if param.kind == inspect.Parameter.POSITIONAL_ONLY:
-            # ``Registry.from_key`` builds a component with
-            # ``component_class(**component_args)``. A positional-only
-            # parameter cannot be filled that way whatever the configuration
-            # says, so it is a binding defect and not a field to match.
+            # Components are built with keyword arguments only.
             positional_only.add(name)
             continue
         params.add(name)
@@ -145,9 +141,7 @@ def _check_component_path(component_path: str) -> Tuple[List[str], List[str]]:
     resolved = 0
     module_origin: Optional[str] = None
     for split in range(1, len(segments)):
-        # Presence is reported by `missing`, not by `origin`: a namespace
-        # package (a directory with no __init__.py) resolves perfectly well and
-        # still has no file of its own to point at.
+        # A namespace package resolves without a file of its own.
         origin, missing = locate_module(".".join(segments[:split]))
         if missing is not None:
             break
@@ -179,9 +173,7 @@ def _check_component_path(component_path: str) -> Tuple[List[str], List[str]]:
     class_name = segments[-1]
     if names is not None and class_name not in names:
         module_path = ".".join(segments[:-1])
-        # A warning, not an error: another module can still inject the name at
-        # run time (lightning's _graveyard does exactly that), and only an import
-        # can tell. `cmn-check --strict` turns it into a failure.
+        # Another module can still bind the name at run time.
         return (
             [],
             [
@@ -193,9 +185,6 @@ def _check_component_path(component_path: str) -> Tuple[List[str], List[str]]:
         )
 
     return [], []
-
-
-_DYNAMIC_CALLS = frozenset({"globals", "setattr", "vars", "exec"})
 
 
 def _statements(body: List[ast.stmt]) -> Iterator[ast.stmt]:
@@ -260,7 +249,7 @@ def _top_level_names(origin: str) -> Optional[Set[str]]:
                 elif (
                     isinstance(child, ast.Call)
                     and isinstance(child.func, ast.Name)
-                    and child.func.id in _DYNAMIC_CALLS
+                    and child.func.id in {"globals", "setattr", "vars", "exec"}
                 ):
                     return None
                 elif isinstance(child, ast.Attribute) and (
@@ -280,17 +269,10 @@ def _unaccepted_fields(
     sig: _ComponentSignature, component_path: str, config: Configuration
 ) -> Optional[str]:
     """Describe the fields of *config* that the component does not take, if any."""
-    # ``**kwargs`` and not ``*args``. A component is built with
-    # ``component_class(**component_args)``, so a variadic *positional*
-    # parameter can never receive a configuration field: accepting extra
-    # fields on the strength of ``*args`` passed the check here and raised
-    # ``TypeError: __init__() got an unexpected keyword argument`` at run time,
-    # which is the one thing this analyzer exists to find first.
+    # Components are built with keyword arguments, so ``*args`` accepts no field.
     if sig.accepts_var_kwargs:
         return None
-    # Positional-only names are subtracted rather than reported here: the
-    # component does declare them, so "does not accept in __init__" names
-    # the wrong defect. ``_check_signature`` has a message for them.
+    # ``_check_signature`` reports positional-only parameters.
     extra = set(config.fields) - sig.params - sig.positional_only
     if not extra:
         return None
@@ -321,8 +303,7 @@ def _source_accepts(component_path: str, fields: Set[str]) -> bool:
         return True
 
     classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
-    # Popped, so that a class deriving from an imported one of the same name
-    # does not lead back to itself.
+    # Popped, so that an imported base of the same name does not lead back here.
     node = classes.pop(class_name, None)
     while node is not None:
         for statement in node.body:
@@ -523,8 +504,6 @@ def print_analysis_summary(results: Analysis) -> None:
             continue
         tag_str = f"tags={tags}" if tags else "no tags"
         print(f"\n  • {name} (ns={ns}, {tag_str})")
-        # Labelled, because the shallow pass reports both and only errors count
-        # towards the exit status.
         for msg in errs:
             print(f"      [error]   {msg}")
         for msg in warns:

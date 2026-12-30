@@ -64,9 +64,6 @@ def _register(name, namespace, tags=None):
     )
 
 
-# -- select_namespace --
-
-
 def test_select_namespace_single_no_prompt(reset_registry, monkeypatch):
     _register("a", "ns1")
     _register("b", "ns1")
@@ -78,7 +75,7 @@ def test_select_namespace_single_no_prompt(reset_registry, monkeypatch):
     namespace, filtered = inquirer_mod.select_namespace(keys=keys)
 
     assert namespace == "ns1"
-    assert len(fake.select_calls) == 0  # single namespace => no prompt
+    assert len(fake.select_calls) == 0
     assert len(filtered) == 2
 
 
@@ -95,9 +92,6 @@ def test_select_namespace_multiple_prompts(reset_registry, monkeypatch):
     assert ns == "ns2"
     assert len(fake.select_calls) == 1
     assert all(k.namespace == "ns2" for k in filtered)
-
-
-# -- select_name --
 
 
 def test_select_name_cancel(reset_registry, monkeypatch):
@@ -128,9 +122,6 @@ def test_select_name_selection(reset_registry, monkeypatch):
     assert filtered[0].name == "b"
 
 
-# -- select_tags --
-
-
 def test_select_tags_proceed(reset_registry, monkeypatch):
     _register("a", "ns1", tags={"t1"})
     keys = list(Registry.retrieve_keys())
@@ -142,9 +133,6 @@ def test_select_tags_proceed(reset_registry, monkeypatch):
 
     assert tags == ["t1"]
     assert len(filtered) == 1
-
-
-# -- select_keys --
 
 
 def test_select_keys_checkbox(reset_registry, monkeypatch):
@@ -160,15 +148,10 @@ def test_select_keys_checkbox(reset_registry, monkeypatch):
     assert selected == [keys[0]]
 
 
-# -- filter_keys end-to-end --
-
-
 def test_filter_keys_full_flow(reset_registry, monkeypatch):
     _register("a", "ns1", tags={"t1"})
     keys = list(Registry.retrieve_keys())
 
-    # select_namespace: single ns => no prompt.
-    # select_name -> "a", select_tags -> t1 then Proceed, select_keys -> index 0
     fake = FakeInquirer("a", "t1", "Proceed", [0])
     monkeypatch.setattr(inquirer_mod, "inquirer", fake)
 
@@ -179,7 +162,6 @@ def test_filter_keys_full_flow(reset_registry, monkeypatch):
 
 
 def test_filter_keys_namespace_filter_empty(reset_registry, monkeypatch):
-    # Two namespaces so select_namespace prompts; fake returns an unknown one.
     _register("a", "ns1")
     _register("b", "ns2")
     keys = list(Registry.retrieve_keys())
@@ -280,9 +262,6 @@ def test_select_tags_untagged_keeps_keys_registered_without_tags(
     assert selected == [plain]
 
 
-# -- regressions --
-
-
 def test_select_keys_returns_the_keys_that_were_displayed(reset_registry, monkeypatch):
     """Checkbox indices must resolve against the list that was rendered.
 
@@ -297,14 +276,14 @@ def test_select_keys_returns_the_keys_that_were_displayed(reset_registry, monkey
         Registry.retrieve_keys(names="alpha")[0],
     ]
 
-    fake = FakeInquirer([0])  # the user ticks the first entry on screen
+    fake = FakeInquirer([0])
     monkeypatch.setattr(inquirer_mod, "inquirer", fake)
 
     selected = inquirer_mod.select_keys(keys=keys)
 
     displayed_first = fake.checkbox_calls[0]["choices"][0]
     assert displayed_first.value == 0
-    assert "alpha" in displayed_first.name  # rendering is name-sorted
+    assert "alpha" in displayed_first.name
     assert [key.name for key in selected] == ["alpha"]
 
 
@@ -356,7 +335,7 @@ def test_filter_keys_returns_empty_when_name_filter_matches_nothing(
     monkeypatch.setattr(inquirer_mod, "inquirer", fake)
 
     assert inquirer_mod.filter_keys(keys=keys) == []
-    assert len(fake.select_calls) == 1  # tag prompt never reached
+    assert len(fake.select_calls) == 1
 
 
 def test_filter_keys_returns_empty_when_tag_filter_matches_nothing(

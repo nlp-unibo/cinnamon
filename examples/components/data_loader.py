@@ -45,15 +45,12 @@ class IMDBLoader:
         if not self.download_directory.exists():
             self.download_directory.mkdir(parents=True)
 
-        # Download
         if not self.download_path.exists():
             download_url(url=self.download_url, download_path=self.download_path)
 
-            # Extract
             with tarfile.open(self.download_path) as loaded_tar:
                 loaded_tar.extractall(self.extraction_path)
 
-        # Clean
         if self.download_path.exists():
             self.download_path.unlink()
 
@@ -72,7 +69,6 @@ class IMDBLoader:
                         score = filename.split("_")[1].split(".")[0]
                         file_id = filename.split("_")[0]
 
-                        # create single dataframe row
                         dataframe_row = {
                             "file_id": file_id,
                             "score": score,
@@ -86,7 +82,6 @@ class IMDBLoader:
         df = df[["file_id", "score", "sentiment", "split", "text"]]
         df = df.rename(columns={"sentiment": "y", "text": "x"})
 
-        # Save dataframe for quick retrieval
         df.to_csv(path_or_buf=self.dataframe_path, index=None)
 
         return df
@@ -97,15 +92,8 @@ class IMDBLoader:
             self.download()
             df = self.read_df_from_files()
         else:
-            if self.dataframe_path.is_file():
-                logging.info("Loaded pre-loaded dataset...")
-                df = pd.read_csv(self.dataframe_path)
-            else:
-                logging.info(
-                    "Couldn't find pre-loaded dataset...Building dataset from files..."
-                )
-                df = self.read_df_from_files()
-                df.to_csv(self.dataframe_path, index=False)
+            logging.info("Loaded pre-loaded dataset...")
+            df = pd.read_csv(self.dataframe_path)
 
         return df
 
