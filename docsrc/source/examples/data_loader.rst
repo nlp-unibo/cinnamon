@@ -37,8 +37,9 @@ The first component loads the IMDB dataset, and downloads it when it is not on d
         def get_splits(self) -> Tuple[DataFrame, None, DataFrame]:
             """Return (train, val=None, test) splits."""
             df = self.load_data()
-            train = df[df.split == 'train'].sample(frac=1)[:self.samples_amount]
-            test  = df[df.split == 'test' ].sample(frac=1)[:self.samples_amount]
+            limit = None if self.samples_amount == -1 else self.samples_amount
+            train = df[df.split == 'train'].sample(frac=1)[:limit]
+            test  = df[df.split == 'test' ].sample(frac=1)[:limit]
             return train, None, test
 
 Its methods are:
@@ -73,7 +74,8 @@ Its methods are:
         )
         samples_amount: int = Param(
             500,
-            description='Maximum number of samples per split (-1 = all)'
+            ge=-1,
+            description='Maximum number of samples per split, or -1 for all'
         )
 
         @classmethod

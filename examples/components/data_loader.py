@@ -101,16 +101,9 @@ class IMDBLoader:
         self,
     ) -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], Optional[pd.DataFrame]]:
         df = self.load_data()
-        train = (
-            df[df.split == "train"]
-            .sample(frac=1)
-            .reset_index(drop=True)[: self.samples_amount]
-        )
+        limit = None if self.samples_amount == -1 else self.samples_amount
+        train = df[df.split == "train"].sample(frac=1).reset_index(drop=True)[:limit]
         val = None
-        test = (
-            df[df.split == "test"]
-            .sample(frac=1)
-            .reset_index(drop=True)[: self.samples_amount]
-        )
+        test = df[df.split == "test"].sample(frac=1).reset_index(drop=True)[:limit]
 
         return train, val, test

@@ -18,7 +18,7 @@ class IMDBLoaderConfig(Configuration):
         description="URL to dataset archive file",
     )
     samples_amount: int = Param(
-        500, description="Number of samples per split to consider at maximum"
+        500, ge=-1, description="Maximum number of samples per split, or -1 for all"
     )
 
     @classmethod
