@@ -126,6 +126,29 @@ def test_example_components_match_their_configurations(reset_registry):
     assert not failures, failures
 
 
+@pytest.mark.parametrize("amount, expected", [(-1, 5), (3, 3), (9, 5)])
+def test_the_data_loader_limits_the_samples_per_split(tmp_path, amount, expected):
+    pandas = pytest.importorskip("pandas")
+    pytest.importorskip("tqdm")
+    from examples.components.data_loader import IMDBLoader  # noqa: PLC0415
+
+    rows = [
+        {"split": split, "x": str(i)} for split in ("train", "test") for i in range(5)
+    ]
+    pandas.DataFrame(rows).to_csv(tmp_path / "dataset.csv", index=False)
+    loader = IMDBLoader(
+        download_directory=tmp_path,
+        download_filename="unused.tar.gz",
+        dataset_name="dataset.csv",
+        download_url="unused",
+        samples_amount=amount,
+    )
+
+    train, validation, test = loader.get_splits()
+
+    assert (len(train), validation, len(test)) == (expected, None, expected)
+
+
 def test_example_demos_use_a_live_api(reset_registry):
     """Guards the specific rot that broke them: a call to a removed classmethod.
 

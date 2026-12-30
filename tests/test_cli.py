@@ -8,6 +8,7 @@ InquirerPy objects so no terminal is ever touched.
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -1047,3 +1048,52 @@ def test_the_generated_script_runs_the_component(tmp_path, monkeypatch, reset_re
 
     assert finished.returncode == 0, finished.stderr
     assert (project / "ran.txt").read_text() == "ran"
+
+
+def test_the_generated_script_quotes_its_values(tmp_path, monkeypatch, reset_registry):
+    """A quote or a backslash in a tag or a path stays inside its literal."""
+    project = tmp_path / 'it\'s a "project"'
+    external = tmp_path / "an 'external' project"
+    project.mkdir()
+    external.mkdir()
+    externals = tmp_path / "externals.json"
+    externals.write_text(json.dumps([str(external)]))
+    key = RegistrationKey(name="exp", namespace="cli", tags={"it's", 'a "b"', "c\\d"})
+    built = {}
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["cmn-generate", "-dir", str(project), "-ext", str(externals)]
+        + ["-run-dir", str(tmp_path), "-name", "quoted"],
+    )
+    monkeypatch.setattr(
+        cli, "_require_inquirer", lambda: (_FakeInquirerCLI(), lambda keys: list(keys))
+    )
+    monkeypatch.setattr(
+        cli.Registry, "build", lambda **arguments: built.update(arguments)
+    )
+    monkeypatch.setattr(cli.Registry, "retrieve_runnable_keys", lambda: [key])
+    cli.generate()
+
+    parsed = []
+    monkeypatch.setattr(
+        cli.Registry,
+        "retrieve_configuration_info",
+        lambda registration_key: parsed.append(registration_key) or _Runnable(),
+    )
+    monkeypatch.setattr(cli.Registry, "from_key", lambda registration_key: _Runnable())
+    built.clear()
+    runpy.run_path(str(tmp_path / "quoted.py"), run_name="__main__")
+
+    assert parsed == [key]
+    assert built == {"directory": project, "external_directories": [str(external)]}
+
+
+class _Runnable:
+    """Stands for both a configuration info and its component."""
+
+    run_method = "run"
+    config = Configuration()
+
+    def run(self):
+        pass
