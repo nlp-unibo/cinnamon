@@ -32,34 +32,23 @@ class TokenizerConfig(Configuration):
 def main() -> None:
     Registry.initialize()
 
-    # A registration is (configuration, name, namespace, tags) -> component.
-    # In a real project you would put this in a `configurations/` package and
-    # let `Registry.build` discover it; step 7 shows that. Registering by hand
-    # keeps this file readable in one screen.
     Registry.register_configuration(
         config=TokenizerConfig(),
         name="tokenizer",
         namespace="tutorial",
-        # Normally "mypackage.components.Tokenizer". Inside a script the module
-        # is __main__, so that is the path cinnamon needs.
         component=f"{__name__}.Tokenizer",
     )
 
-    # Resolution walks the dependency graph and validates every configuration.
     valid_keys, invalid_keys = Registry.dag_resolution()
     print(f"valid: {len(valid_keys)}   invalid: {len(invalid_keys)}")
 
-    # A RegistrationKey is how you name a registration: name + namespace + tags.
     key = RegistrationKey(name="tokenizer", namespace="tutorial")
     print("key:  ", key)
 
-    # ... and how you ask for the component. The class is imported now, at the
-    # moment it is needed.
     tokenizer = Registry.from_key(key)
     print("built:", type(tokenizer).__name__)
     print("work: ", tokenizer.tokenize("The Quick Brown Fox"))
 
-    # The configuration itself is retrievable too, without building anything.
     config = Registry.retrieve_configuration(registration_key=key)
     print("config:", config.values)
 

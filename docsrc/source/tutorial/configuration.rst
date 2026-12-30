@@ -26,8 +26,8 @@ What to notice
 - ``config.values`` is a dictionary from parameter names to values. Its entries are the arguments
   of the constructor of the component.
 - Descriptions are stored with the parameters, in ``model_fields``.
-- The end of the file has a commented parameter that holds a ``sqlite3.Connection``. When it is
-  uncommented, cinnamon raises an error, since a configuration must not hold a live object.
+- The end of the file declares a parameter that holds a ``sqlite3.Connection``. Cinnamon raises an
+  error, since a configuration must not hold a live object.
 
 ===============================================
 The whole file

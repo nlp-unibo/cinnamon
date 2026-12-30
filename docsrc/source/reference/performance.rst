@@ -80,6 +80,10 @@ measure another machine:
 
     python benchmarks/dag_scaling.py
 
+``--quick`` measures small shapes only, and ``--repeats`` sets the number of runs per shape. The
+script also compares each time with a linear model, whose costs are set by ``--registration-ms``,
+``--edge-ms``, and ``--variant-key-ms``.
+
 =============================================
 What the time depends on
 =============================================

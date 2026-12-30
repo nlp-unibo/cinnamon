@@ -46,9 +46,6 @@ class VarKwargsConfig(Configuration):
     another: int = 2
 
 
-# `_get_component_signature`
-
-
 def test_signature_required_and_params():
     sig = _get_component_signature("tests.fixtures.BaseComponent")
     assert sig.params == frozenset({"x", "y"})
@@ -81,8 +78,7 @@ def test_signature_separates_positional_only_parameters():
     sig = _get_component_signature(__name__ + ".PositionalOnlyComponent")
     assert sig.positional_only == frozenset({"mandatory"})
     assert sig.params == frozenset({"optional"})
-    # Not required either: a keyword call cannot supply it, so reporting it as
-    # a missing field would name the wrong defect.
+    # A keyword call cannot supply it, so it is not a missing field.
     assert sig.required == frozenset()
 
 
@@ -114,9 +110,6 @@ def test_signature_uninspectable_component_raises(monkeypatch):
             _get_component_signature("tests.fixtures.BaseComponent")
     finally:
         _get_component_signature.cache_clear()
-
-
-# `_check_signature`
 
 
 def test_var_args_does_not_absorb_extra_fields():
@@ -185,9 +178,6 @@ def test_check_signature_import_error_reported_as_problem():
     assert "cannot be imported" in problems[0]
 
 
-# `analyze_registry`
-
-
 def _build_default_registry():
     Registry.register_configuration(
         config=Configuration.default(),
@@ -224,7 +214,7 @@ def test_analyze_registry_states(reset_registry):
     unbound_ok, unbound_errs, unbound_warns = results[
         ("unbound", "analyzer", frozenset())
     ]
-    assert unbound_ok is True  # unbound is a warning, not an error
+    assert unbound_ok is True
     assert unbound_errs == []
     assert len(unbound_warns) == 1
     assert "not bound" in unbound_warns[0]
@@ -255,7 +245,6 @@ def test_analyze_registry_skips_none_configs(reset_registry):
     Registry.register_configuration(
         config=Configuration.default(), name="real", namespace="analyzer"
     )
-    # simulate a stored entry with no config object
     from cinnamon.registry import ConfigurationInfo
     from cinnamon.registry import RegistrationKey as RK
 
@@ -292,7 +281,7 @@ def test_print_analysis_summary_sanity_check(reset_registry, capsys):
     assert "Static Analyzer Summary" in out
     assert "Total registered configurations: 3" in out
     assert "Binding problems: 1" in out
-    assert "not bound" in out  # warnings survive even with errors present
+    assert "not bound" in out
 
 
 def test_print_analysis_summary_warns_without_errors(reset_registry, capsys):
@@ -307,15 +296,11 @@ def test_print_analysis_summary_warns_without_errors(reset_registry, capsys):
     assert "not bound" in out
 
 
-# `quick_validate` (end-to-end)
-
-
 def test_quick_validate_external_test_repo():
     """Build+analyze a real repo: both bound external configs are valid."""
     results = quick_validate(Path(".", "tests", "external_test_repo"))
     assert results
     assert all(ok for ok, _, _ in results.values())
-    # namespaces show up as keys
     assert ("test2", "external", frozenset()) in results
 
 

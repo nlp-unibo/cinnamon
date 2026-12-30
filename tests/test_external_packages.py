@@ -103,7 +103,6 @@ def test_an_external_package_runs_under_its_qualified_name(layout, reset_registr
 
     Registry.build(directory=project, external_directories=[library])
 
-    # The relative import in the library's script resolved inside the library.
     assert "lib.configurations.keys" in sys.modules
     assert "configurations.keys" not in sys.modules
     assert str(library) not in sys.path

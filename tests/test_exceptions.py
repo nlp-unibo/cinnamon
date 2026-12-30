@@ -21,8 +21,6 @@ from cinnamon.utility.exceptions import (
     NotRegisteredException,
 )
 
-# NotExpandedException
-
 
 def test_instantiate_unexpanded_raises(reset_registry):
     """
@@ -37,9 +35,6 @@ def test_instantiate_unexpanded_raises(reset_registry):
         Registry.instantiate(name="test", namespace="testing")
 
 
-# NotBoundException
-
-
 def test_instantiate_unbound_raises(reset_registry):
     """
     Trigger NotBoundException by instantiating a registered configuration
@@ -52,9 +47,6 @@ def test_instantiate_unbound_raises(reset_registry):
 
     with pytest.raises(NotBoundException):
         Registry.instantiate(name="test", namespace="testing")
-
-
-# AlreadyExpandedException
 
 
 def test_check_graph_after_expansion_raises(reset_registry):
@@ -85,9 +77,6 @@ def test_register_after_expansion_raises(reset_registry):
         Registry.register_configuration(
             config=Configuration.default(), name="test", namespace="testing2"
         )
-
-
-# DisconnectedGraphException
 
 
 def test_disconnected_graph_raises(reset_registry):

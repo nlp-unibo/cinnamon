@@ -41,7 +41,6 @@ class ParentConfig(Configuration):
 class LambdaConfig(Configuration):
     x: int = Param(5)
     y: int = Param(6)
-    #: What a worker could never be handed, and the reason freezing checks.
     callback: object = Param(None)
 
 

@@ -1,8 +1,6 @@
 name: Publish to PyPI
 
-# Releases are cut by pushing a tag. Nothing publishes on a push to main: an
-# upload cannot be undone or replaced, so it should take a deliberate act, not
-# a merge.
+# Releases are cut by pushing a tag, since an upload cannot be undone.
 on:
   push:
     tags: [ "v*" ]
@@ -25,9 +23,6 @@ jobs:
           pip install build twine
       - name: Build sdist and wheel
         run: python -m build
-      # The tag is the only thing a human types, so it is the only thing that
-      # can disagree with the package. Refusing the mismatch here is cheaper
-      # than yanking a release that says 1.1.0 and is tagged v1.2.0.
       - name: Verify the tag matches cinnamon.__version__
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -40,9 +35,6 @@ jobs:
           echo "tag and __version__ agree on $version"
       - name: Check the metadata PyPI will render
         run: twine check --strict dist/*
-      # Installing from the built wheel rather than the source tree: this is the
-      # artefact users get, and it is the last point at which a packaging
-      # mistake is still free to fix.
       - name: Install the wheel and run the CLI
         run: |
           python -m venv /tmp/verify
@@ -59,8 +51,7 @@ jobs:
     name: Publish
     needs: build
     runs-on: ubuntu-latest
-    # Trusted Publishing: PyPI verifies this workflow's OIDC identity, so there
-    # is no API token to store, leak or rotate. Configure it once at
+    # Trusted Publishing, configured at
     # https://pypi.org/manage/project/cinnamon-core/settings/publishing/
     # with owner nlp-unibo, repository cinnamon, workflow publish.yml.
     environment:

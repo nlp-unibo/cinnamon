@@ -18,8 +18,6 @@ import cinnamon.cli as cli
 from cinnamon.configuration import Configuration
 from cinnamon.registry import ConfigurationInfo, RegistrationKey
 
-# -- _require_inquirer --
-
 
 def test_require_inquirer_names_the_distribution_that_actually_installs(monkeypatch):
     """``cinnamon`` on PyPI is an unrelated project, and the README says so.
@@ -31,9 +29,6 @@ def test_require_inquirer_names_the_distribution_that_actually_installs(monkeypa
     with pytest.raises(ImportError) as raised:
         cli._require_inquirer()
     assert "pip install 'cinnamon-core[cli]'" in str(raised.value)
-
-
-# -- build --
 
 
 def test_cli_build_reaches_registry_build(tmp_path, monkeypatch, reset_registry):
@@ -65,7 +60,6 @@ def test_cli_build_reaches_registry_build(tmp_path, monkeypatch, reset_registry)
 
     written = json.loads(valid_file.read_text())
     assert written == [key.to_dict()]
-    # round-trips back to a RegistrationKey
     assert RegistrationKey.from_dict(written[0]) == key
     assert json.loads(invalid_file.read_text()) == []
 
@@ -114,9 +108,6 @@ def test_cli_build_bad_external_path_typeerror(tmp_path, monkeypatch, reset_regi
         cli.build()
 
 
-# -- run --
-
-
 class _FakeConfirm:
     def __init__(self, value):
         self._value = value
@@ -161,7 +152,7 @@ def test_cli_run_no_runnable_keys_aborts(tmp_path, monkeypatch, reset_registry):
 
     cli.run()
 
-    assert prompted == []  # aborted before reaching the prompt
+    assert prompted == []
 
 
 def test_cli_run_with_external_path(tmp_path, monkeypatch, reset_registry):
@@ -280,9 +271,6 @@ def test_cli_run_confirm_false_aborts(tmp_path, monkeypatch, reset_registry):
     cli.run()
 
     assert component.run_calls == 0
-
-
-# -- generate --
 
 
 def test_cli_generate_writes_script(tmp_path, monkeypatch, reset_registry):
@@ -571,16 +559,13 @@ def test_cli_generate_overwrite_abort(tmp_path, monkeypatch, reset_registry):
     assert script.read_text() == "old"
 
 
-# -- selection prompt loop --
-
-
 def test_prompt_for_keys_retries_when_filters_match_nothing(monkeypatch):
     """An empty match re-opens the prompt; a later non-empty result is returned."""
     key = RegistrationKey(name="exp", namespace="testing")
     results = [[], [key]]
 
     assert cli._prompt_for_keys([key], lambda keys: results.pop(0)) == [key]
-    assert results == []  # both prompts consumed
+    assert results == []
 
 
 def test_prompt_for_keys_stops_on_cancel(monkeypatch):
@@ -593,7 +578,7 @@ def test_prompt_for_keys_stops_on_cancel(monkeypatch):
         return None
 
     assert cli._prompt_for_keys([key], fake_filter) == []
-    assert len(calls) == 1  # cancelled, not retried
+    assert len(calls) == 1
 
 
 def test_cli_run_aborts_when_selection_cancelled(tmp_path, monkeypatch, reset_registry):
@@ -677,9 +662,6 @@ def test_cli_build_reuses_existing_registrations_directory(
     ]
 
 
-# -- check --
-
-
 def _write_project(tmp_path, body):
     configurations = tmp_path / "configurations"
     configurations.mkdir()
@@ -755,7 +737,6 @@ def test_cli_check_reports_broken_references_and_exits_nonzero(
     output = capsys.readouterr().out
     assert "[error] unresolved-key" in output
     assert "name 'tokeniser' -> 'tokenizer'" in output
-    # the binding pass is skipped, since it needs a registry that resolves
     assert "skipping the binding analysis" in output
 
 
@@ -799,7 +780,6 @@ def test_cli_check_fails_on_binding_errors(
         cli.check()
 
     assert raised.value.code == 1
-    # the shallow default resolves the path on disk rather than importing it
     assert "no module or package named 'nope'" in capsys.readouterr().out
 
 
@@ -950,9 +930,6 @@ def test_require_inquirer_returns_both_entry_points():
     assert callable(filter_keys)
 
 
-# -- the generated script actually runs --------------------------------------
-
-
 RUNNABLE_PROJECT = """
 from cinnamon.configuration import Configuration
 from cinnamon.registry import Registry, register
@@ -969,8 +946,6 @@ def registrations():
         component="experiment.Experiment",
         run_method="run",
     )
-    # Bound, but with no run method: cmn-generate used to offer this key too,
-    # and the script it wrote called hasattr(component, None).
     Registry.register_configuration(
         ExperimentConfig(),
         name="not-runnable",

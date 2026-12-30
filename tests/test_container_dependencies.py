@@ -63,16 +63,12 @@ def _child_keys(key):
     return sorted(str(edge[1]) for edge in Registry._DEPENDENCY_DAG.out_edges(key))
 
 
-# -- detection --------------------------------------------------------------
-
-
 def test_iter_dependency_keys_handles_every_shape():
     assert list(iter_dependency_keys(CE)) == [CE]
     assert list(iter_dependency_keys([CE, SPARSITY])) == [CE, SPARSITY]
     assert list(iter_dependency_keys({"a": CE, "b": SPARSITY})) == [CE, SPARSITY]
     assert list(iter_dependency_keys(None)) == []
     assert list(iter_dependency_keys(7)) == []
-    # partially resolved containers iterate cleanly
     assert list(iter_dependency_keys([CE, LeafConfig()])) == [CE]
 
 
@@ -85,9 +81,6 @@ def test_map_dependency_keys_preserves_shape():
     assert map_dependency_keys({"x": CE}, lambda key: key.name) == {"x": "ce"}
     assert map_dependency_keys((CE,), lambda key: key.name) == ("ce",)
     assert map_dependency_keys(None, lambda key: key.name) is None
-
-
-# -- registration and the DAG ----------------------------------------------
 
 
 def test_list_dependency_adds_one_edge_per_member(reset_registry):
@@ -148,9 +141,6 @@ def test_shared_member_is_a_single_node(reset_registry):
     assert sum(1 for node in Registry._DEPENDENCY_DAG.nodes if node == CE) == 1
 
 
-# -- resolution and instantiation ------------------------------------------
-
-
 def test_resolution_preserves_container_shape(reset_registry):
     class ModelConfig(Configuration):
         losses: List[RegistrationKey] = [CE, SPARSITY]
@@ -196,9 +186,6 @@ def test_component_receives_raw_keys_in_container_shape(reset_registry):
     assert isinstance(Registry.from_key(component.losses[0]), LeafComponent)
 
 
-# -- variants ---------------------------------------------------------------
-
-
 def test_whole_container_variants_produce_parent_keys(reset_registry):
     """A container field varies as a whole container."""
 
@@ -234,12 +221,10 @@ def test_member_variants_are_registered_but_do_not_vary_the_parent(reset_registr
     Registry.register_configuration(ModelConfig(), name="model", namespace=NAMESPACE)
     valid_keys, _ = Registry.dag_resolution()
 
-    # the member's own variants are registered and usable
     assert (
         RegistrationKey(name="ce", tags={"weight=2.0"}, namespace=NAMESPACE)
         in valid_keys
     )
-    # ... but the parent has exactly one key
     assert [key for key in valid_keys if key.name == "model"] == [PARENT]
 
 
@@ -255,9 +240,6 @@ def test_scalar_dependency_still_propagates_child_variants(reset_registry):
 
     model_tags = sorted(sorted(key.tags) for key in valid_keys if key.name == "model")
     assert model_tags == [[], ["loss.weight=2.0"], ["loss.weight=3.0"]]
-
-
-# -- limits -----------------------------------------------------------------
 
 
 def test_nested_containers_are_rejected_at_registration(reset_registry):
@@ -343,7 +325,6 @@ def test_union_without_any_key_member_is_not_a_dependency():
 
     class ModelConfig(Configuration):
         threshold: Union[int, str] = 1
-        # NoneType is skipped while scanning union members, not mistaken for one
         limit: Optional[int] = None
 
     assert ModelConfig().dependencies == {}
@@ -376,9 +357,6 @@ def test_key_parses_from_its_string_form_inside_a_container():
 
     config = ModelConfig(losses=[str(CE)])
     assert config.losses == [CE]
-
-
-# -- Registry.from_keys ------------------------------------------------------
 
 
 def _register_leaf_components(reset=False):
@@ -569,9 +547,6 @@ def test_a_container_variant_equal_to_the_default_is_rejected(reset_registry):
             losses: List[RegistrationKey] = Param([CE], variants=[[CE]])
 
         ModelConfig()
-
-
-# -- conditions -------------------------------------------------------------
 
 
 class FailingLeafConfig(Configuration):

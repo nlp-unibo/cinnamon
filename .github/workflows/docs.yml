@@ -2,16 +2,14 @@ name: Deploy Sphinx documentation to GitHub Pages
 
 on:
   push:
-    branches: ["main"] # Triggers when you push to main
-  workflow_dispatch:   # Allows you to run it manually from the Actions tab
+    branches: ["main"]
+  workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Allow one concurrent deployment
 concurrency:
   group: "pages"
   cancel-in-progress: true
@@ -28,10 +26,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Must match the `docs` job in ci.yml. They diverged once: this workflow
-      # installed the package without the `cli` extra, so autodoc could not
-      # import cinnamon.cli, and the build -- which treats warnings as errors --
-      # failed only here, after the pull request had already gone green.
+      # Must match the docs job in ci.yml.
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -45,8 +40,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          # The build output itself. Nothing is committed: the generated site
-          # lives only in the artifact this step uploads.
           path: docsrc/build/html
 
   deploy:

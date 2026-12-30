@@ -26,8 +26,6 @@ class Classifier:
 
 
 class ClassifierConfig(Configuration):
-    # `variants` lists the *alternatives* to the default. The default itself is
-    # index 0 and always stays in the sweep.
     learning_rate: float = Param(1e-3, variants=[1e-2, 1e-4])
     hidden_size: int = Param(128, variants=[256])
     dropout: float = Param(0.1, description="Not varied: stays fixed everywhere")
@@ -44,7 +42,6 @@ def main() -> None:
 
     valid_keys, _ = Registry.dag_resolution()
 
-    # 3 learning rates x 2 hidden sizes = 6 configurations, from six lines.
     print(f"{len(valid_keys)} configurations generated:\n")
     for key in sorted(valid_keys, key=str):
         component = Registry.from_key(key)

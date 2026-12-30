@@ -25,24 +25,6 @@ __all__ = [
     "suggest_keys",
 ]
 
-#: Below this, a candidate is noise rather than a suggestion.
-MINIMUM_SCORE = 0.55
-
-#: Two distinct strings this similar are probably meant to be the same one.
-#: Kept below the obvious 0.8 because short tags transpose badly: 'imbd' and
-#: 'imdb' -- a textbook typo -- score only 0.75.
-NEAR_DUPLICATE_THRESHOLD = 0.7
-
-#: A candidate whose name is less alike than this is not a near-miss, however
-#: well its namespace and tags line up. Without the veto, agreement on the other
-#: two components (worth half the score between them) drags unrelated names over
-#: the bar -- every key in a namespace becomes a suggestion for every other.
-MINIMUM_NAME_SIMILARITY = 0.6
-
-_NAME_WEIGHT = 0.5
-_NAMESPACE_WEIGHT = 0.2
-_TAG_WEIGHT = 0.3
-
 
 @dataclass(frozen=True)
 class KeySuggestion:
@@ -92,16 +74,26 @@ def _tag_similarity(left: frozenset, right: frozenset) -> float:
 
 def _score(target: "RegistrationKey", candidate: "RegistrationKey") -> float:
     return (
-        _NAME_WEIGHT * similarity(target.name, candidate.name)
-        + _NAMESPACE_WEIGHT * similarity(target.namespace, candidate.namespace)
-        + _TAG_WEIGHT * _tag_similarity(target.tags, candidate.tags)
+        0.5 * similarity(target.name, candidate.name)
+        + 0.2 * similarity(target.namespace, candidate.namespace)
+        + 0.3 * _tag_similarity(target.tags, candidate.tags)
     )
 
 
-def closest_string(value: str, options: Iterable[str]) -> str | None:
-    """The most similar option, or ``None`` when nothing is close enough."""
+def closest_string(
+    value: str, options: Iterable[str], threshold: float = 0.7
+) -> str | None:
+    """
+    The most similar option, or ``None`` when nothing is close enough.
+
+    Args:
+        value: the string to look for.
+        options: the strings to choose from.
+        threshold: the lowest similarity of a match. A transposition in a short
+            string, such as 'imbd' for 'imdb', scores 0.75.
+    """
     ranked = sorted(options, key=lambda option: similarity(value, option), reverse=True)
-    if ranked and similarity(value, ranked[0]) >= NEAR_DUPLICATE_THRESHOLD:
+    if ranked and similarity(value, ranked[0]) >= threshold:
         return ranked[0]
     return None
 
@@ -125,8 +117,7 @@ def describe_difference(target: "RegistrationKey", candidate: "RegistrationKey")
     missing = candidate.tags - target.tags
     extra = target.tags - candidate.tags
 
-    # A tag that closely resembles one on the candidate is a typo, not an
-    # omission -- report the pairing rather than a bare add/remove.
+    # A tag close to one of the candidate is a typo, and not an omission.
     typos = []
     for tag in sorted(extra):
         match = closest_string(tag, missing)
@@ -154,6 +145,8 @@ def suggest_keys(
     target: "RegistrationKey",
     candidates: Iterable["RegistrationKey"],
     limit: int = 3,
+    minimum_score: float = 0.55,
+    minimum_name_similarity: float = 0.6,
 ) -> List[KeySuggestion]:
     """
     Rank *candidates* by how likely each is to be what *target* meant.
@@ -161,6 +154,14 @@ def suggest_keys(
     A candidate whose name and namespace match exactly is always offered, no
     matter how far its tags are: it is the single most common mistake, and the
     tag score alone can be zero when a tag is misspelt rather than omitted.
+
+    Args:
+        target: the key that was asked for.
+        candidates: the registered keys.
+        limit: the highest number of suggestions.
+        minimum_score: the lowest score of a suggestion.
+        minimum_name_similarity: the lowest similarity between the two names,
+            however well the namespace and the tags agree.
     """
     suggestions: List[KeySuggestion] = []
 
@@ -169,14 +170,12 @@ def suggest_keys(
             continue
 
         if candidate.name == target.name and candidate.namespace == target.namespace:
-            # Same identity, different tags: always worth offering, and ranked
-            # among its peers by how close the tags are.
             score = 0.7 + 0.3 * _tag_similarity(target.tags, candidate.tags)
         else:
-            if similarity(target.name, candidate.name) < MINIMUM_NAME_SIMILARITY:
+            if similarity(target.name, candidate.name) < minimum_name_similarity:
                 continue
             score = _score(target, candidate)
-            if score < MINIMUM_SCORE:
+            if score < minimum_score:
                 continue
 
         suggestions.append(

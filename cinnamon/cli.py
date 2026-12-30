@@ -36,16 +36,10 @@ def _configure_logging() -> None:
 def _require_inquirer():
     """Load the interactive layer, or explain how to install it.
 
-    Imported here rather than at module scope. ``cmn-build`` and ``cmn-check``
-    are not interactive and are meant to work on a core install -- ``cmn-check``
-    in particular exists to gate a commit or a CI job, where an interactive
-    prompt library has no business being a requirement. A module-level
-    ``from cinnamon.utility.inquirer import filter_keys`` pulls InquirerPy in
-    transitively, so *every* command failed on a core install with a raw
-    ``ModuleNotFoundError``, and this function never got to run.
+    Imported here rather than at module scope, since ``cmn-build`` and
+    ``cmn-check`` are not interactive and must work on a core install.
 
-    Returns the two entry points the interactive commands need, so there is
-    exactly one place that knows the extra is optional.
+    Returns the two entry points the interactive commands need.
     """
     try:
         from InquirerPy import inquirer
@@ -127,10 +121,7 @@ def _resolve_sources(args) -> Tuple[Path, Optional[List[str]]]:
         External directories: {external_directories}
     """)
 
-    # Put both the registration directory and the working directory on the
-    # import path. A console script, unlike ``python -m``, does not add the
-    # working directory itself, so component paths written relative to the
-    # project root ("examples.components.Loader") would not import.
+    # A console script does not put the working directory on the import path.
     for candidate in (directory.as_posix(), Path.cwd().as_posix()):
         if candidate not in sys.path:
             sys.path.insert(0, candidate)
@@ -183,13 +174,6 @@ def build():
     registration_path = directory.joinpath("registrations")
     registration_path.mkdir(parents=True, exist_ok=True)
 
-    # Written as objects rather than strings: a consumer gets name, namespace and
-    # tags as data instead of having to parse a line, and RegistrationKey.from_dict
-    # reads them straight back.
-    #
-    # Invalid keys carry why they failed. to_dict() is identity only -- two keys
-    # differing just in metadata are equal -- so the reason is added here, where
-    # it is the whole point of the file.
     with registration_path.joinpath("valid_keys.json").open("w") as f:
         json.dump([key.to_dict() for key in valid_keys], f, indent=2)
     with registration_path.joinpath("invalid_keys.json").open("w") as f:
@@ -263,12 +247,6 @@ def generate():
     run_directory = check_directory(directory_path=args.run_directory)
 
     Registry.build(directory=directory, external_directories=external_directories)
-    # The same keys ``cmn-run`` offers. Offering every *valid* key let the
-    # script be generated for a key with no component bound to it, and the
-    # generated script then failed at ``Registry.from_key`` with
-    # ``NotBoundException`` -- or, for a bound key with no run method, passed
-    # ``None`` to ``hasattr`` and raised ``TypeError: attribute name must be
-    # string``. Neither is a message about the key that was picked.
     keys = Registry.retrieve_runnable_keys()
 
     if not len(keys):
@@ -305,7 +283,6 @@ if __name__ == '__main__':
         {code_keys}
 ]
 
-    # RegistrationKey.from_string() rebuilds the key from its string form
     for key in keys:
         key = RegistrationKey.from_string(key)
 
@@ -314,9 +291,6 @@ if __name__ == '__main__':
 
         component = Registry.from_key(registration_key=key)
 
-        # Raised rather than skipped, and the same check cmn-run makes. The
-        # key was runnable when this script was generated; if it is not now,
-        # that is the thing worth reporting.
         if config_info.run_method is None:
             raise RuntimeError(f"{{key}} has no run method! Aborting...")
 
@@ -392,8 +366,7 @@ def check() -> None:
     registered = set(Registry._REGISTRY)
     _, invalid = Registry.dag_resolution()
 
-    # A derived combination that breaks a constraint or a condition is what they
-    # are for, so it is only counted. A key somebody registered is meant to work.
+    # A derived combination may be rejected, whereas a registered key must work.
     rejected = sorted(invalid & registered, key=str)
     if rejected:
         print("\n=== Rejected Keys ===")
@@ -402,17 +375,14 @@ def check() -> None:
     if len(invalid) > len(rejected):
         print(f"\n{len(invalid) - len(rejected)} derived combination(s) rejected.")
 
-    # Only meaningful once resolution has run: the variant configurations do not
-    # exist before it.
     explanations = format_variant_explanations(explain_variant_tags(Registry))
     if explanations:
         print()
         print(explanations)
 
-    deep = getattr(args, "deep", False)
-    bindings = analyze_registry(Registry, deep=deep)
+    bindings = analyze_registry(Registry, deep=args.deep)
     print()
-    if not deep:
+    if not args.deep:
         print(
             "(components checked without importing them; --deep also reports "
             "required parameters without a field)"
@@ -420,5 +390,5 @@ def check() -> None:
     print_analysis_summary(bindings)
 
     binding_errors = sum(1 for ok_flag, _, _ in bindings.values() if not ok_flag)
-    if rejected or binding_errors or (warnings and getattr(args, "strict", False)):
+    if rejected or binding_errors or (warnings and args.strict):
         raise SystemExit(1)

@@ -32,7 +32,6 @@ DOCS = ROOT / "docsrc" / "source"
 TUTORIAL = ROOT / "examples" / "tutorial"
 README = ROOT / "README.md"
 
-#: Classes whose attributes the documentation refers to by name.
 DOCUMENTED_CLASSES = {
     "Registry": "cinnamon.registry",
     "RegistrationKey": "cinnamon.registry",
@@ -139,10 +138,6 @@ def _dedent(block: str) -> str:
     return "\n".join(line[indent:] for line in block.splitlines())
 
 
-#: Registry APIs the documentation calls with keyword arguments. A keyword is the
-#: half of an API the name checks above cannot see: ``Registry.register_configuration``
-#: exists whatever you pass it, so an argument that has been removed reads as
-#: perfectly good prose.
 KEYWORD_CHECKED = [
     "register_class",
     "register_method",
@@ -199,7 +194,7 @@ def test_documented_keyword_arguments_exist(path):
         source = _dedent(block)
         try:
             tree = ast.parse(source)
-        except SyntaxError:  # reported by test_python_code_blocks_parse
+        except SyntaxError:
             continue
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -289,8 +284,7 @@ def test_tutorial_pages_point_at_files_that_exist():
     assert not missing, f"literalinclude targets that do not exist: {missing}"
 
 
-#: Any way of spelling "this documentation site". Both host names serve it --
-#: the github.io address 301s to the unibo one.
+#: Both host names serve the documentation site.
 SELF_LINK = re.compile(
     r"https?://[^\s`<>]*(?:nlp-unibo\.github\.io|nlp\.unibo\.it)/cinnamon/[^\s`<>]+"
 )
@@ -320,8 +314,7 @@ def test_the_docs_do_not_link_to_themselves_by_absolute_url():
     )
 
 
-#: Stubs that keep a retired URL working. GitHub Pages serves static files and
-#: cannot issue a 301, so each is a zero-delay meta refresh.
+#: GitHub Pages cannot issue a 301, so each stub is a meta refresh.
 REDIRECTS = DOCS / "_redirects"
 
 REFRESH = re.compile(r'http-equiv="refresh"\s+content="0;\s*url=([^"]+)"')
@@ -590,9 +583,7 @@ def test_the_blog_page_links_to_files_that_exist():
     assert (BLOG.parent / "preview.png").is_file()
 
 
-#: Links from the README into the documentation site. The README is rendered by
-#: GitHub, outside the site, so these have to be absolute -- the ``:doc:`` rule
-#: that applies inside ``docsrc`` cannot help here.
+#: GitHub renders the README outside the site, so its links are absolute.
 README_DOC_LINK = re.compile(
     r"https://nlp-unibo\.github\.io/cinnamon/([A-Za-z0-9_/]*\.html)?"
 )
@@ -609,7 +600,7 @@ def test_readme_links_into_the_docs_point_at_pages_that_exist():
     """
     missing = []
     for target in README_DOC_LINK.findall(README.read_text()):
-        if not target:  # the site root, which is index.rst
+        if not target:
             continue
         source = DOCS / target.replace(".html", ".rst")
         copied = (REDIRECTS / target, DOCS / "_extra" / target)
@@ -621,12 +612,8 @@ def test_readme_links_into_the_docs_point_at_pages_that_exist():
     )
 
 
-#: An install instruction naming a distribution, in markdown or rst.
 INSTALL_COMMAND = re.compile(r"pip install \"?([A-Za-z0-9_./\[\],-]+)\"?")
 
-#: Everything that is not a distribution name: the editable and local-path forms
-#: used when working on cinnamon itself, and the tooling the docs tell you to
-#: install alongside it.
 NOT_A_DISTRIBUTION = {"-e", ".", "./cinnamon", "nox", "--upgrade"}
 
 
@@ -698,7 +685,6 @@ def test_the_docs_do_not_restate_the_version():
     )
 
 
-#: Anything naming a distribution on PyPI, or a shields badge reading one.
 PYPI_REFERENCE = re.compile(
     r"(?:pypi\.org/project/|img\.shields\.io/pypi/[a-z]+/)([A-Za-z0-9._-]+)"
 )

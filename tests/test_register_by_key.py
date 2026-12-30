@@ -77,9 +77,6 @@ def test_the_explicit_form_still_registers(reset_registry):
     assert Explicit.__name__ == "Explicit"
 
 
-# -- NamespaceExtractor --
-
-
 def test_extractor_reads_a_namespace_constant_in_the_explicit_form(tmp_path):
     assert _extract(
         tmp_path,

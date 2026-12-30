@@ -3,8 +3,7 @@ requires = ["setuptools>=61.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-# The distribution is "cinnamon-core"; the import package is "cinnamon".
-# They differ because "cinnamon" on PyPI belongs to an unrelated project.
+# On PyPI, "cinnamon" belongs to an unrelated project.
 name = "cinnamon-core"
 dynamic = ["version"]
 description = "Declare, check, and reuse the configurations of machine learning experiments."
@@ -38,7 +37,6 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
-# Adjust your minimum Python version requirement here if needed
 requires-python = ">=3.10"
 
 dependencies = [
@@ -84,9 +82,7 @@ cmn-check = "cinnamon.cli:check"
 [tool.setuptools]
 packages = ["cinnamon", "cinnamon.utility"]
 
-# PEP 561. Without this marker the annotations are shipped but ignored: a type
-# checker will not read them out of an installed package, so the "Typing ::
-# Typed" classifier would be a claim with nothing behind it.
+# PEP 561: type checkers ignore the annotations without this marker.
 [tool.setuptools.package-data]
 cinnamon = ["py.typed"]
 
@@ -94,12 +90,10 @@ cinnamon = ["py.typed"]
 version = { attr = "cinnamon.__version__" }
 
 [tool.ruff]
-# Target Python 3.10+ compatibility
 target-version = "py310"
-# Prose is hand-formatted; keep the formatter out of Markdown code blocks.
 extend-exclude = ["*.md", "docs"]
 line-length = 88
-lint.select = ["E", "F", "I", "W", "CPY"] # Basic styles, Pyflakes, Import sorting, copyright
+lint.select = ["E", "F", "I", "W", "CPY"]
 # JMLR MLOSS asks for the license in each source file of the package.
 lint.per-file-ignores = { "!cinnamon/**" = ["CPY001"] }
 lint.flake8-copyright.notice-rgx = "(?i)Copyright \\(c\\) \\d{4}(-\\d{4})?"

@@ -33,9 +33,6 @@ def _categories(findings):
     return [finding.category for finding in findings]
 
 
-# -- broken references ------------------------------------------------------
-
-
 def test_every_broken_reference_is_reported_at_once(reset_registry):
     """dag_resolution stops at the first miss; the analyzer reports all of them."""
     _register("tokenizer")
@@ -118,9 +115,6 @@ def test_unresolved_keys_is_empty_after_a_clean_resolution(reset_registry):
     assert Registry.unresolved_keys() == set()
 
 
-# -- near-duplicate tags ----------------------------------------------------
-
-
 def test_tags_differing_only_in_case_are_flagged(reset_registry):
     _register("a", tags={"imdb"})
     _register("b", tags={"IMDB"})
@@ -139,6 +133,13 @@ def test_nearly_identical_tags_are_flagged(reset_registry):
     assert _categories(analyze_keys(Registry)) == ["near-duplicate-tag"]
 
 
+def test_the_tag_similarity_is_an_argument(reset_registry):
+    _register("a", tags={"tf-idf"})
+    _register("b", tags={"tfidf"})
+
+    assert analyze_keys(Registry, tag_similarity=0.95) == []
+
+
 def test_unrelated_tags_are_not_flagged(reset_registry):
     _register("a", tags={"imdb"})
     _register("b", tags={"sst2"})
@@ -153,9 +154,6 @@ def test_generated_variant_tags_are_ignored(reset_registry):
     _register("c", tags={"loss.weight=2.0"})
 
     assert analyze_keys(Registry) == []
-
-
-# -- report rendering -------------------------------------------------------
 
 
 def test_format_findings_on_a_clean_registry():
@@ -194,9 +192,6 @@ def test_format_findings_states_when_nothing_is_close(reset_registry):
     )
 
     assert "no similar key is registered." in format_findings(analyze_keys(Registry))
-
-
-# -- enriched exceptions ----------------------------------------------------
 
 
 def test_not_registered_exception_suggests_the_intended_key(reset_registry):
@@ -255,9 +250,6 @@ def test_namespace_exception_without_the_missing_namespace():
 
     assert "Did you mean namespace" not in message
     assert "Missing namespace: None" in message
-
-
-# -- indexed variant tags ---------------------------------------------------
 
 
 class VariedContainerConfig(Configuration):
@@ -343,8 +335,7 @@ def test_dependency_containers_render_by_key_name(reset_registry):
 
 
 def test_a_long_value_is_truncated(reset_registry):
-    # A str variant is taggable and renders into the tag itself, so it never
-    # produces an indexed tag. It takes a container to get one.
+    # Only a value that is not taggable, such as a list, gets an indexed tag.
     class ModelConfig(Configuration):
         blob: list = Param([0], variants=[list(range(100))])
 
@@ -356,6 +347,7 @@ def test_a_long_value_is_truncated(reset_registry):
     rendering = explain_variant_tags(Registry)[0][3]
     assert rendering.endswith("...")
     assert len(rendering) == 60
+    assert explain_variant_tags(Registry, max_length=10)[0][3] == "[0, 1, ..."
 
 
 def test_format_variant_explanations_groups_by_configuration():
@@ -369,7 +361,6 @@ def test_format_variant_explanations_groups_by_configuration():
 
     assert rendered.count("model (ns=nlp)") == 1
     assert "other (ns=nlp)" in rendered
-    # tags are padded to a common width, so match on content not spacing
     assert "losses=variant-1" in rendered and "= [ce]" in rendered
 
 

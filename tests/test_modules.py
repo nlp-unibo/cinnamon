@@ -133,7 +133,6 @@ def test_load_registrations_idempotent(reset_registry):
     Registry.load_registrations(directory=directory)
     assert Registry.in_registry(key)
     assert Registry.in_registry(key2)
-    # registry was not re-populated / duplicated
     assert len(Registry._REGISTRY) == 2
 
 
@@ -230,13 +229,10 @@ def test_load_registrations_module_exec_error(tmp_path, reset_registry):
     (configs_dir / "bad.py").write_text(
         "def register():\n"
         '    Registry.register_configuration(config=1, name="x", namespace="n"\n'
-    )  # unterminated paren => SyntaxError
+    )
 
     with pytest.raises(RuntimeError, match="Failed to execute module"):
         Registry.load_registrations(directory=tmp_path)
-
-
-# -- NamespaceExtractor --
 
 
 def _extract(tmp_path, source, name="module.py"):
@@ -488,9 +484,6 @@ lookup["namespace"] = "in/a/dict"
     )
 
 
-# -- configuration modules that share a namespace and import each other --
-
-
 def test_namespaces_are_found_in_nested_configuration_folders():
     """``load_registrations`` runs nested scripts, so the scan must reach them.
 
@@ -541,8 +534,6 @@ def test_a_class_decorated_repo_is_scanned_and_built(reset_registry):
 
     Registry.build(directory=directory)
 
-    # Registered without a passthrough ``default`` anywhere in the directory,
-    # including one nested inside another class.
     assert (
         Registry.retrieve_configuration(
             registration_key=RegistrationKey(name="base", namespace="decorated")
@@ -564,8 +555,6 @@ def test_a_class_decorated_repo_is_scanned_and_built(reset_registry):
         == 4
     )
 
-    # A configuration that writes its own ``default`` keeps it: that method is
-    # what the registration builds from, rather than the inherited one.
     assert (
         Registry.retrieve_configuration(
             registration_key=RegistrationKey(name="conditioned", namespace="decorated")
@@ -625,8 +614,7 @@ def test_the_registration_context_counts_its_depth():
         assert context.is_registering is True
     assert context.is_registering is False
 
-    # An unbalanced exit cannot drive the depth negative, which would leave
-    # the next block closed on entry.
+    # A negative depth would leave the next block closed on entry.
     context.__exit__(None, None, None)
     with context:
         assert context.is_registering is True
@@ -744,8 +732,7 @@ def test_two_projects_do_not_share_one_configurations_package(tmp_path, reset_re
     valid, _ = Registry.build(directory=tmp_path / "second")
     assert [str(key) for key in valid] == ["name=a--namespace=second"]
 
-    # The live project stays on ``sys.path`` -- ``Registry.from_key`` imports
-    # components long after the build -- and is taken off by the next reset.
+    # ``Registry.from_key`` imports components after the build.
     assert [entry for entry in sys.path if str(tmp_path) in entry] == [
         str(tmp_path / "second")
     ]
@@ -792,9 +779,6 @@ def test_a_module_the_caller_imported_survives_the_next_build(tmp_path, reset_re
         Registry.build(directory=package)
         Registry.build(directory=package)
 
-        # ``expected_type`` is the check that fails: the registry resolved a
-        # ``Widget`` re-imported after the purge, so ``issubclass`` said no
-        # against the caller's own class.
         widget = Registry.instantiate(name="a", namespace="mylib", expected_type=Widget)
         assert isinstance(widget, Widget)
     finally:
@@ -892,10 +876,7 @@ def test_what_a_build_imported_is_forgotten(tmp_path, reset_registry):
 
     Registry.build(directory=tmp_path)
 
-    # The package and the module the relative import pulled in. The script
-    # itself is executed from a spec and never lands in ``sys.modules``; its
-    # *package* does, and that is the one a second project would resolve
-    # against.
+    # The script is executed from a spec, so only its package is imported.
     assert "configurations" in sys.modules
     assert "configurations.keys" in sys.modules
 
@@ -1013,12 +994,8 @@ def write_repo(root: Path, namespace: str, name: str = "config") -> None:
 @pytest.mark.parametrize(
     "buried",
     [
-        # An editable install, which leaves a second copy of every script.
         Path("build", "lib"),
-        # An in-tree virtual environment, carrying a dependency's own
-        # registrations.
         Path(".venv", "lib", "python3.11", "site-packages", "other"),
-        # A wheel staged beside the source.
         Path("dist", "staged"),
         Path("node_modules", "vendored"),
         Path("__pycache__", "stale"),
@@ -1043,8 +1020,6 @@ def test_a_copy_of_the_project_inside_its_own_tree_is_not_scanned(
     assert namespaces == ["project"]
     assert "buried" not in mapping
 
-    # And the import half agrees with the scan half: a namespace skipped by one
-    # and loaded by the other would register keys nothing mapped.
     Registry.build(directory=tmp_path)
     assert Registry.in_registry(RegistrationKey(name="config", namespace="project"))
     assert not Registry.in_registry(RegistrationKey(name="config", namespace="buried"))
@@ -1087,8 +1062,7 @@ def test_a_checkpoint_inside_a_configurations_folder_is_not_scanned(
     namespaces, _ = Registry.parse_configuration_files(directories=[tmp_path])
     assert namespaces == ["project"]
 
-    # Without the skip this raises `AlreadyRegisteredException`: the checkpoint
-    # registers the key its original already did.
+    # Without the skip, the checkpoint registers the key of its original again.
     Registry.build(directory=tmp_path)
     assert Registry.in_registry(RegistrationKey(name="config", namespace="project"))
 
