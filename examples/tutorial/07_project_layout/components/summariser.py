@@ -1,4 +1,4 @@
-"""Components for the worked project: plain classes, no cinnamon imports needed."""
+"""Components for the worked project: plain classes."""
 
 from cinnamon.registry import RegistrationKey, Registry
 

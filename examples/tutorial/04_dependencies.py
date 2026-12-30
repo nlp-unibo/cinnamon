@@ -14,9 +14,11 @@ parent's code.
 """
 
 from cinnamon.configuration import Configuration, Param
-from cinnamon.registry import RegistrationKey, Registry
+from cinnamon.registry import Namespace, RegistrationKey, Registry
 
-NAMESPACE = "tutorial"
+NAMESPACE = Namespace("tutorial")
+TOKENIZER = NAMESPACE.key("tokenizer")
+PIPELINE = NAMESPACE.key("pipeline")
 
 
 class Tokenizer:
@@ -42,8 +44,7 @@ class TokenizerConfig(Configuration):
 
 class PipelineConfig(Configuration):
     tokenizer: RegistrationKey = Param(
-        RegistrationKey(name="tokenizer", namespace=NAMESPACE),
-        description="Which tokenizer this pipeline uses",
+        TOKENIZER, description="Which tokenizer this pipeline uses"
     )
     max_tokens: int = Param(4)
 
@@ -53,27 +54,23 @@ def main() -> None:
 
     Registry.register_configuration(
         TokenizerConfig(),
-        name="tokenizer",
-        namespace=NAMESPACE,
+        key=TOKENIZER,
         component=f"{__name__}.Tokenizer",
     )
     Registry.register_configuration(
         PipelineConfig(),
-        name="pipeline",
-        namespace=NAMESPACE,
+        key=PIPELINE,
         component=f"{__name__}.Pipeline",
     )
 
     valid_keys, _ = Registry.dag_resolution()
 
-    pipeline_key = RegistrationKey(name="pipeline", namespace=NAMESPACE)
-
-    config = Registry.retrieve_configuration(registration_key=pipeline_key)
+    config = Registry.retrieve_configuration(registration_key=PIPELINE)
     print("pipeline depends on:")
     for field_name, dependency in config.dependencies.items():
         print(f"  {field_name} -> {dependency}")
 
-    pipeline = Registry.from_key(pipeline_key)
+    pipeline = Registry.from_key(PIPELINE)
     print("\nresult:", pipeline.run("The Quick Brown Fox Jumps Over"))
 
     print("\nevery pipeline configuration resolution produced:")

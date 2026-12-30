@@ -20,9 +20,8 @@ finds them, and can be run from the command line.
 directory. The files may be in subfolders and may import each other. The folder ``components`` is
 a convention, since each registration names the import path of its component.
 
-A project with many registrations declares its keys in one module, as :ref:`registration_by_key`
-describes. A project can also use the configurations of another one, as
-:doc:`../concepts/dependencies` describes.
+Each script declares its keys once, as :ref:`registration_by_key` describes. A project can also
+use the configurations of another one, as :doc:`../concepts/dependencies` describes.
 
 ===============================================
 The registrations
@@ -32,9 +31,9 @@ The registrations
    :language: python
    :linenos:
 
-The file uses two forms of registration. ``@register_method`` decorates a class method of the
-configuration, and ``@register`` decorates a function that registers any configuration.
-:doc:`../concepts/registration` compares them with ``@register_class``.
+``@register_class`` registers each configuration under a key declared at the top of the file.
+``SummariserConfig`` refers to its strategy by the same key. :doc:`../concepts/registration`
+describes two other forms, for several keys per class and for registrations in a function.
 
 ``run_method="run"`` makes a key available to ``cmn-run``.
 
