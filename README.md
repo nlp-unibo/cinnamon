@@ -14,7 +14,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Tests](https://github.com/nlp-unibo/cinnamon/actions/workflows/ci.yml/badge.svg)](https://github.com/nlp-unibo/cinnamon/actions)
 
-[Documentation](https://nlp-unibo.github.io/cinnamon/) · [Quickstart](https://nlp-unibo.github.io/cinnamon/quickstart.html) · [Tutorial](https://nlp-unibo.github.io/cinnamon/tutorial/index.html) · [Comparison](https://nlp-unibo.github.io/cinnamon/comparison.html) · [Animated introduction](https://nlp-unibo.github.io/cinnamon/blog/index.html) · [Paper](https://arxiv.org/abs/2612.41309)
+[Documentation](https://nlp-unibo.github.io/cinnamon/) · [Quickstart](https://nlp-unibo.github.io/cinnamon/quickstart.html) · [Tutorial](https://nlp-unibo.github.io/cinnamon/tutorial/index.html) · [Comparison](https://nlp-unibo.github.io/cinnamon/comparison.html) · [Interactive introduction](https://nlp-unibo.github.io/cinnamon/blog/index.html) · [Paper](https://arxiv.org/abs/2612.41309)
 
 </div>
 
@@ -22,24 +22,32 @@
 
 ## Why cinnamon?
 
-A machine learning study compares many configurations of an experiment, and may build on the
-models and data loaders of other projects. Cinnamon is a Python library that addresses two needs
-of such a study.
+You start a grid of experiments in the evening. In the morning you find that one combination of
+values was impossible: its run crashed, and the runs after it never started. Cinnamon is a Python
+library that finds such combinations before the first run starts.
+
+<a href="https://nlp-unibo.github.io/cinnamon/blog/index.html">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_extra/blog/preview.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/figures/introduction-dark.webp">
+  <img src="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/figures/introduction-light.webp" alt="A model cuts an image of a cat into patches. Two image sizes, three patch sizes, and two numbers of channels give twelve runs. With the condition, two runs are rejected, because patches of 24 pixels do not cover an image of 64 pixels.">
+</picture>
+</a>
+
+Try this example yourself in the [interactive introduction](https://nlp-unibo.github.io/cinnamon/blog/index.html).
 
 **Declare and check every combination.** A configuration declares the default value, the range, and
-the alternative values of each parameter, together with the conditions between parameters. Cinnamon
-derives every combination and rejects each invalid one with a reason, before running any of them.
+the alternative values of each parameter, called variants, together with the conditions between
+parameters. Cinnamon derives every combination and rejects each invalid one with a reason, before
+running any of them.
+
+**Nest configurations.** A parameter can hold the key of another configuration, which can hold further
+keys. In [`examples/nested`](https://github.com/nlp-unibo/cinnamon/tree/main/examples/nested), an
+experiment contains a trainer, and the trainer contains a model. Variants and rejections pass through
+every level, and each configuration declares only what it adds.
 
 **Reuse configurations across projects.** A registration key identifies each configuration. Another
-project uses the configuration by naming its key, and the alternative values and conditions follow.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/figures/reuse-dark.svg">
-  <img src="https://raw.githubusercontent.com/nlp-unibo/cinnamon/main/docsrc/source/_static/figures/reuse-light.svg" alt="Four models of the showcase project, one per combination of dropout and num_heads, each lead to one task of the study project. The two models with 6 heads and their tasks are rejected.">
-</picture>
-
-The project `study` names the key of one model of the project `showcase`. It obtains one task per
-combination of the values that `showcase` declares, and the invalid combinations are rejected.
+project uses the configuration by naming its key, and the variants and conditions follow.
 
 ## Installation
 
@@ -59,121 +67,119 @@ project.
 
 ## Quickstart
 
-In this example, a project named `showcase` offers a data loader and a model, and a project named
-`study` uses both in a task of its own. The files are in [`examples/`](https://github.com/nlp-unibo/cinnamon/tree/main/examples).
+In this example, a project named `vision` offers a model that cuts each image into square patches,
+and a project named `cats` trains it. The files are in [`examples/`](https://github.com/nlp-unibo/cinnamon/tree/main/examples).
 
 **1. Write the components.** They are plain Python classes, without any import from cinnamon.
 
 ```python
-# showcase/components.py
-class DataLoader:
-    def __init__(self, folder: str, batch_size: int):
-        self.folder = folder
-        self.batch_size = batch_size
+# vision/components.py
+class Classifier:
+    def __init__(self, image_size: int, patch_size: int, channels: int):
+        if image_size % patch_size != 0:
+            raise ValueError(f"{patch_size} does not divide {image_size}")
+        self.image_size = image_size
+        self.patch_size = patch_size
+        self.channels = channels
 
 
-class Model:
-    def __init__(self, hidden_size: int, num_heads: int, dropout: float):
-        self.hidden_size = hidden_size
-        self.num_heads = num_heads
-        self.dropout = dropout
-
-
-class Task:
-    def __init__(self, loader: DataLoader, model: Model, epochs: int):
-        self.loader = loader
+class Training:
+    def __init__(self, images: str, model: Classifier):
+        self.images = images
         self.model = model
-        self.epochs = epochs
 
     def run(self) -> None:
-        print(f"{self.epochs} epochs, dropout={self.model.dropout}")
+        model = self.model
+        values = f"patch {model.patch_size}, channels {model.channels}"
+        print(f"{self.images}: image {model.image_size}, {values}")
 ```
 
-**2. Declare their configurations.** `variants` lists alternative values, and `@condition` relates
-several parameters.
+**2. Declare the configuration of the model.** `variants` lists the other values to try, and
+`@condition` relates several parameters. Here, the patches must cover the whole image.
 
 ```python
-# showcase/configurations/pipeline.py
-from cinnamon import Configuration, Namespace, Param, condition, register_class
-
-NAMESPACE = Namespace("showcase")
-LOADER = NAMESPACE.key("loader")
-MODEL = NAMESPACE.key("model")
+# vision/configurations/model.py
+from cinnamon import Configuration, Param, condition, register_class
 
 
-@register_class(key=LOADER, component="showcase.components.DataLoader")
-class LoaderConfig(Configuration):
-    folder: str = Param("data/", description="Dataset folder")
-    batch_size: int = Param(16, ge=1, description="Samples per batch")
-
-
-@register_class(key=MODEL, component="showcase.components.Model")
+@register_class(
+    name="model",
+    namespace="vision",
+    component="vision.components.Classifier",
+)
 class ModelConfig(Configuration):
-    hidden_size: int = Param(64, ge=1, description="Hidden layer width")
-    num_heads: int = Param(8, ge=1, variants=[6], description="Attention heads")
-    dropout: float = Param(0.1, ge=0, lt=1, variants=[0.3], description="Dropout")
+    image_size: int = Param(96, variants=[64])
+    patch_size: int = Param(16, variants=[24, 32])
+    channels: int = Param(3, variants=[1])
 
     @condition
-    def heads_divide_hidden(self) -> bool:
-        return self.hidden_size % self.num_heads == 0
+    def patches_cover_image(self) -> bool:
+        return self.image_size % self.patch_size == 0
 ```
 
-**3. Use them from another project.** The study names the keys of the loader and of the model. It
-declares no alternative values.
+**3. Use the model from another project.** The project `cats` names the key of the model. It declares
+no variants and no condition.
 
 ```python
-# study/configurations/tasks.py
+# cats/configurations/training.py
 from cinnamon import Configuration, Param, RegistrationKey, register_class
 
 
 @register_class(
-    name="task",
-    namespace="study",
-    component="showcase.components.Task",
+    name="training",
+    namespace="cats",
+    component="vision.components.Training",
     build_dependencies=True,
     run_method="run",
 )
-class TaskConfig(Configuration):
-    loader: RegistrationKey = Param(RegistrationKey("loader", namespace="showcase"))
-    model: RegistrationKey = Param(RegistrationKey("model", namespace="showcase"))
-    epochs: int = Param(5, ge=1, description="Training epochs")
+class TrainingConfig(Configuration):
+    images: str = Param("cats")
+    model: RegistrationKey = Param(RegistrationKey("model", namespace="vision"))
 ```
 
 **4. Resolve and run.** `Registry.build` derives and checks every combination before constructing
 any component.
 
 ```python
-# run_study.py
+# run_cats.py
 from pathlib import Path
 
 from cinnamon import Registry
 
 root = Path(__file__).parent
 valid, invalid = Registry.build(
-    directory=root / "study", external_directories=[root / "showcase"]
+    directory=root / "cats", external_directories=[root / "vision"]
 )
 
 for key in sorted(invalid, key=str):
     print("rejected:", key)
 
-for key in sorted(Registry.retrieve_keys(names="task"), key=str):
-    print("running: ", key)
+for key in sorted(Registry.retrieve_keys(names="training"), key=str):
     Registry.from_key(key).run()
 ```
 
-The model has four combinations. Cinnamon rejects the two with 6 heads, since 6 does not divide 64,
-and the two tasks that use them. The remaining two tasks run:
+The model has twelve combinations. Cinnamon rejects the two with patches of 24 pixels on images of 64
+pixels, and the two trainings that use them. The remaining ten trainings run:
 
 ```text
-rejected: name=model--tags=['dropout=0.3', 'num_heads=6']--namespace=showcase
-rejected: name=model--tags=['num_heads=6']--namespace=showcase
-rejected: name=task--tags=['model.dropout=0.3', 'model.num_heads=6']--namespace=study
-rejected: name=task--tags=['model.num_heads=6']--namespace=study
-running:  name=task--namespace=study
-5 epochs, dropout=0.1
-running:  name=task--tags=['model.dropout=0.3']--namespace=study
-5 epochs, dropout=0.3
+rejected: name=model--tags=['channels=1', 'image_size=64', 'patch_size=24']--namespace=vision
+rejected: name=model--tags=['image_size=64', 'patch_size=24']--namespace=vision
+rejected: name=training--tags=['model.channels=1', 'model.image_size=64', 'model.patch_size=24']--namespace=cats
+rejected: name=training--tags=['model.image_size=64', 'model.patch_size=24']--namespace=cats
+cats: image 96, patch 16, channels 3
+cats: image 64, patch 32, channels 1
+cats: image 64, patch 16, channels 1
+cats: image 96, patch 24, channels 1
+cats: image 96, patch 32, channels 1
+cats: image 96, patch 16, channels 1
+cats: image 64, patch 32, channels 3
+cats: image 64, patch 16, channels 3
+cats: image 96, patch 24, channels 3
+cats: image 96, patch 32, channels 3
 ```
+
+The [quickstart](https://nlp-unibo.github.io/cinnamon/quickstart.html) of the documentation builds a
+second example step by step, with a data loader, a model, and a task.
 
 ## Key concepts
 
@@ -181,7 +187,7 @@ running:  name=task--tags=['model.dropout=0.3']--namespace=study
 |---|---|
 | [Configuration](https://nlp-unibo.github.io/cinnamon/concepts/configuration.html) | A Python class that declares parameters with types, ranges, variants, and conditions |
 | [Registry and registration keys](https://nlp-unibo.github.io/cinnamon/concepts/registration.html) | A key combines a name, tags, and a namespace, and identifies a configuration and its component |
-| [Dependencies](https://nlp-unibo.github.io/cinnamon/concepts/dependencies.html) | A parameter that holds a key uses another configuration, also from an external project |
+| [Dependencies](https://nlp-unibo.github.io/cinnamon/concepts/dependencies.html) | A parameter that holds a key nests another configuration, at any depth and also from an external project |
 | [Resolution](https://nlp-unibo.github.io/cinnamon/concepts/resolution.html) | Cinnamon derives one key per combination of values and checks each of them |
 | [Construction and selection](https://nlp-unibo.github.io/cinnamon/concepts/component.html) | Valid keys can be searched by value, and construct the component they name |
 

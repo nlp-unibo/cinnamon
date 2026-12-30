@@ -16,12 +16,16 @@ import ast
 import html
 import importlib
 import inspect
+import itertools
+import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from cinnamon.registry import Registry
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docsrc" / "source"
@@ -399,7 +403,7 @@ def test_the_readme_quickstart_runs(tmp_path):
         path.write_text(source)
 
     result = subprocess.run(
-        [sys.executable, "run_study.py"],
+        [sys.executable, "run_cats.py"],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -413,14 +417,14 @@ def test_the_readme_quickstart_runs(tmp_path):
 
 
 def test_the_readme_quickstart_matches_the_shipped_example():
-    """The README copies the files that the documentation includes."""
+    """The README copies the files of the example that the blog page shows."""
     readme = README.read_text()
 
     for name in (
-        "showcase/components.py",
-        "showcase/configurations/pipeline.py",
-        "study/configurations/tasks.py",
-        "run_study.py",
+        "vision/components.py",
+        "vision/configurations/model.py",
+        "cats/configurations/training.py",
+        "run_cats.py",
     ):
         source = (ROOT / "examples" / name).read_text()
         assert f"```python\n# {name}\n{source}```" in readme, name
@@ -455,11 +459,11 @@ BLOG = DOCS / "_extra" / "blog" / "index.html"
 def test_the_blog_page_shows_the_shipped_example_and_its_output():
     """The page is plain HTML, so it copies the files instead of including them."""
     blocks = re.findall(
-        r'<pre data-(file|output)="([^"]+)"><code>(.*?)</code>',
+        r'<pre tabindex="0" data-(file|output)="([^"]+)"><code>(.*?)</code>',
         BLOG.read_text(),
         flags=re.DOTALL,
     )
-    assert len(blocks) == 3
+    assert len(blocks) == 7
 
     for kind, name, block in blocks:
         path = ROOT / "examples" / name
@@ -473,13 +477,105 @@ def test_the_blog_page_shows_the_shipped_example_and_its_output():
                 timeout=120,
                 check=True,
             ).stdout
-        text = re.sub(r"<[^>]+>", "", block)  # without the markup of the colours
-        assert html.unescape(text) == expected, name
+        assert html.unescape(block) == expected, name
+
+
+def test_the_blog_page_rejects_what_cinnamon_rejects(tmp_path, reset_registry):
+    """Readers can switch on more values than the example declares.
+
+    The page looks up each combination in a table instead of checking it. Here the
+    example is built with every value of the table as a variant, and must reject the
+    same combinations, for the reason that the page shows.
+    """
+    page = BLOG.read_text()
+    table = re.search(r'id="checked">(.*?)</script>', page, re.DOTALL)
+    assert table
+    checked = json.loads(table.group(1))
+    rejected = {tuple(pair) for pair in checked.pop("rejected")}
+
+    source = (ROOT / "examples/vision/configurations/model.py").read_text()
+    for name, (default, *variants) in checked.items():
+        source, count = re.subn(
+            rf"{name}: int = Param\({default}, variants=\[[^]]*\]\)",
+            f"{name}: int = Param({default}, variants={variants})",
+            source,
+        )
+        assert count == 1, name
+    source = re.sub(r"    component=.*\n", "", source)
+    script = tmp_path / "vision" / "configurations" / "model.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(source)
+
+    _, invalid = Registry.build(directory=tmp_path / "vision")
+
+    defaults = {name: values[0] for name, values in checked.items()}
+    found = set()
+    for key in invalid:
+        values = defaults | {
+            name: int(value) for name, value in (tag.split("=") for tag in key.tags)
+        }
+        found.add(tuple(values.values()))
+        assert "Condition patches_cover_image failed!" in str(key.metadata)
+    assert found == {
+        (*pair, channels) for pair in rejected for channels in checked["channels"]
+    }
+    assert "Condition patches_cover_image failed!" in page
+
+
+def test_the_nested_example_rejects_and_builds_every_level(reset_registry):
+    """The page draws the runs of three nested configurations.
+
+    Each level multiplies the runs of the level inside it, and a run is rejected at
+    every level exactly when its model is.
+    """
+    valid, invalid = Registry.build(
+        directory=ROOT / "examples" / "nested",
+        external_directories=[ROOT / "examples" / "vision"],
+    )
+
+    def count(keys):
+        return [
+            sum(key.name == name for key in keys)
+            for name in ("model", "trainer", "experiment")
+        ]
+
+    assert count(valid) == [10, 20, 40]
+    assert count(invalid) == [2, 4, 8]
+    for key in valid | invalid:
+        tags = " ".join(key.tags)
+        impossible = "image_size=64" in tags and "patch_size=24" in tags
+        assert (key in invalid) == impossible, key
+
+    (key,) = Registry.retrieve_keys(
+        names="experiment",
+        variants={
+            "seed": 2,
+            "trainer.learning_rate": 0.01,
+            "trainer.model.image_size": 96,
+            "trainer.model.patch_size": 32,
+            "trainer.model.channels": 3,
+        },
+    )
+    experiment = Registry.from_key(key)
+    assert (experiment.seed, experiment.trainer.model.patch_size) == (2, 32)
+
+
+def test_the_blog_page_describes_the_crash_of_a_plain_loop(monkeypatch):
+    """The first night of the page: the ninth of twelve runs crashes."""
+    monkeypatch.syspath_prepend(str(ROOT / "examples"))
+    classifier = importlib.import_module("vision.components").Classifier
+    runs = list(itertools.product([96, 64], [16, 24, 32], [3, 1]))
+    assert len(runs) == 12
+
+    for run in runs[:8]:
+        classifier(*run)
+    with pytest.raises(ValueError, match="24 does not divide 64"):
+        classifier(*runs[8])
 
 
 def test_the_blog_page_links_to_files_that_exist():
     """Sphinx copies the page verbatim, so it does not check these links."""
-    links = re.findall(r'(?:href|src|srcset)="([^":]+)"', BLOG.read_text())
+    links = re.findall(r'(?:href|src|srcset)="([^"#:]+)"', BLOG.read_text())
     assert links
 
     missing = []

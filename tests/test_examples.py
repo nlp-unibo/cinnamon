@@ -99,6 +99,8 @@ def test_examples_build(reset_registry):
     folder. From here ``components`` is the pipeline's package, which has no such
     module, so the tutorial's keys are rejected. The six-head models of the
     ``showcase`` project violate a condition, and so do the ``study`` tasks using them.
+    The same holds for the ``vision`` project, which ``cats``, ``leaves``, and
+    ``nested`` use.
     """
     valid_keys, invalid_keys = Registry.build(directory=EXAMPLES)
 
@@ -107,6 +109,10 @@ def test_examples_build(reset_registry):
         "tutorial/summarisation",
         "showcase",
         "study",
+        "vision",
+        "cats",
+        "leaves",
+        "nested",
     }
     assert {"examples", "tutorial/summarisation"} <= set(Registry._EXP_NAMESPACES)
 
