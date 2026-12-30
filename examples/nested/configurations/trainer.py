@@ -1,9 +1,10 @@
 from cinnamon import Configuration, Param, RegistrationKey, register_class
 
+TRAINER = RegistrationKey("trainer", namespace="nested")
+
 
 @register_class(
-    name="trainer",
-    namespace="nested",
+    key=TRAINER,
     component="nested.components.Trainer",
     build_dependencies=True,
 )

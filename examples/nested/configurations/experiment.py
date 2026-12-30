@@ -1,5 +1,7 @@
 from cinnamon import Configuration, Param, RegistrationKey, register_class
 
+from .trainer import TRAINER
+
 
 @register_class(
     name="experiment",
@@ -8,7 +10,5 @@ from cinnamon import Configuration, Param, RegistrationKey, register_class
     build_dependencies=True,
 )
 class ExperimentConfig(Configuration):
-    trainer: RegistrationKey = Param(
-        RegistrationKey("trainer", namespace="nested"),
-    )
+    trainer: RegistrationKey = Param(TRAINER)
     seed: int = Param(1, variants=[2])
