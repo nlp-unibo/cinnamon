@@ -32,17 +32,16 @@ class TokenizerConfig(Configuration):
 def main() -> None:
     Registry.initialize()
 
+    key = RegistrationKey(name="tokenizer", namespace="tutorial")
     Registry.register_configuration(
         config=TokenizerConfig(),
-        name="tokenizer",
-        namespace="tutorial",
+        key=key,
         component=f"{__name__}.Tokenizer",
     )
 
     valid_keys, invalid_keys = Registry.dag_resolution()
     print(f"valid: {len(valid_keys)}   invalid: {len(invalid_keys)}")
 
-    key = RegistrationKey(name="tokenizer", namespace="tutorial")
     print("key:  ", key)
 
     tokenizer = Registry.from_key(key)

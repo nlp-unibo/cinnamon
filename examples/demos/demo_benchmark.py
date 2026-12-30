@@ -1,20 +1,12 @@
-import logging
-from logging import getLogger
+"""Build the SVC pipeline, which loads the data, processes it, and evaluates a model."""
+
 from pathlib import Path
 
-from cinnamon.registry import Registry
+from cinnamon import Registry, setup
 
-if __name__ == "__main__":
-    """
-    In this demo script, we retrieve and build our SVC pipeline.
-    The pipeline covers data loading, data processing, and model evaluation.
-    """
 
-    directory = Path(__file__).parent.parent.resolve()
-    Registry.build(directory=directory)
-    logging.basicConfig(level=logging.INFO)
-    logger = getLogger(__name__)
-
+@setup(directory=Path(__file__).parent.parent)
+def main() -> None:
     benchmark = Registry.instantiate(
         name="benchmark", tags={"svc"}, namespace="examples"
     )

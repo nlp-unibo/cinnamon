@@ -53,41 +53,9 @@ Its methods are:
 ``IMDBLoaderConfig``
 =============================================
 
-.. code-block:: python
-
-    class IMDBLoaderConfig(Configuration):
-        download_directory: Path = Param(
-            Path(__file__).resolve().parent.parent.joinpath('datasets'),
-            description='Folder the archive file is downloaded into'
-        )
-        download_filename: str = Param(
-            'imdb.tar.gz',
-            description='Name of the archive file'
-        )
-        dataset_name: str = Param(
-            'dataset.csv',
-            description='Name of the cached CSV file'
-        )
-        download_url: str = Param(
-            'http://ai.stanford.edu/~amaas/data/sentiment/aclImdb_v1.tar.gz',
-            description='URL to the dataset archive'
-        )
-        samples_amount: int = Param(
-            500,
-            ge=-1,
-            description='Maximum number of samples per split, or -1 for all'
-        )
-
-        @classmethod
-        @register_method(
-            name='data_loader',
-            tags={'imdb'},
-            namespace='examples',
-            component='examples.components.data_loader.IMDBLoader',
-            run_method='load_data'
-        )
-        def default(cls) -> 'IMDBLoaderConfig':
-            return super().default()
+.. literalinclude:: ../../../examples/configurations/pipeline.py
+   :language: python
+   :pyobject: IMDBLoaderConfig
 
 Each parameter has the name of a parameter of ``IMDBLoader.__init__``. Since ``run_method`` is
 ``'load_data'``, ``cmn-run`` calls that method when this key is selected.
@@ -96,24 +64,11 @@ Each parameter has the name of a parameter of ``IMDBLoader.__init__``. Since ``r
 Demo script
 =============================================
 
-.. code-block:: python
+.. literalinclude:: ../../../examples/demos/demo_data_loader.py
+   :language: python
 
-    from pathlib import Path
-    from cinnamon.registry import Registry
-    from examples.components.data_loader import IMDBLoader
-
-    if __name__ == '__main__':
-        directory = Path(__file__).parent.parent.resolve()
-        Registry.build(directory=directory)
-
-        loader = Registry.instantiate(
-            name='data_loader', tags={'imdb'}, namespace='examples'
-        )
-        df = loader.load_data()
-        logging.info(df)
-
-``Registry.build()`` loads and resolves the registrations, and ``Registry.instantiate()``
-constructs the loader with the values of its configuration.
+``@setup`` loads and resolves the registrations, and ``Registry.instantiate`` constructs the
+loader with the values of its configuration.
 
 .. note::
     The demo script is at ``examples/demos/demo_data_loader.py``.

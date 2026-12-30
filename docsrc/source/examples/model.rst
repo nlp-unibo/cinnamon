@@ -47,25 +47,9 @@ when given. ``evaluate()`` returns the F1 score and the accuracy.
 ``SVCModelConfig``
 =============================================
 
-.. code-block:: python
-
-    class SVCModelConfig(Configuration):
-        C: float = Param(1.0, description='Regularisation parameter of SVC')
-        kernel: str = Param('linear', description='Kernel type')
-        class_weight: str = Param(
-            'balanced',
-            description='Weighting strategy for class imbalance'
-        )
-
-        @classmethod
-        @register_method(
-            name='model',
-            tags={'svc'},
-            namespace='examples',
-            component='examples.components.model.SVCModel'
-        )
-        def default(cls) -> 'SVCModelConfig':
-            return super().default()
+.. literalinclude:: ../../../examples/configurations/pipeline.py
+   :language: python
+   :pyobject: SVCModelConfig
 
 The registry constructs the model as ``SVCModel(C=1.0, kernel='linear',
 class_weight='balanced')``.

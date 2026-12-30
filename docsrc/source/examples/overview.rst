@@ -23,10 +23,7 @@ Project layout
             model.py            ← SVCModel
             benchmark.py        ← SVCBenchmark
         configurations/
-            data_loader.py      ← IMDBLoaderConfig
-            processor.py        ← TfIdfProcessorConfig, LabelProcessor registration
-            model.py            ← SVCModelConfig
-            benchmark.py        ← SVCBenchmarkConfig
+            pipeline.py         ← keys and configurations of the five components
         demos/
             demo_data_loader.py ← run IMDBLoader standalone
             demo_benchmark.py   ← run the full pipeline
@@ -74,7 +71,7 @@ Another project can use these configurations by passing the folder as an externa
     from cinnamon.registry import Registry
 
     Registry.build(
-        directory=Path('.'),                           # your project
+        directory=Path('.'),
         external_directories=[Path('path/to/examples')]
     )
 
@@ -83,8 +80,10 @@ Its configurations can then name the keys of the pipeline:
 .. code-block:: python
 
     from cinnamon.configuration import Configuration, Param
-    from cinnamon.registry import RegistrationKey, register_method
+    from cinnamon.registry import RegistrationKey, register_class
 
+    @register_class(name='benchmark', tags={'custom'}, namespace='my_project',
+                    component='components.CustomBenchmark', run_method='run')
     class CustomBenchmarkConfig(Configuration):
         data_loader: RegistrationKey = Param(
             RegistrationKey(name='data_loader', tags={'imdb'}, namespace='examples')
@@ -92,11 +91,5 @@ Its configurations can then name the keys of the pipeline:
         model: RegistrationKey = Param(
             RegistrationKey(name='model', tags={'svc'}, namespace='examples')
         )
-
-        @classmethod
-        @register_method(name='benchmark', tags={'custom'}, namespace='my_project',
-                         component='components.CustomBenchmark', run_method='run')
-        def default(cls) -> 'CustomBenchmarkConfig':
-            return super().default()
 
 The folder that contains ``examples`` must be importable when the components are constructed.

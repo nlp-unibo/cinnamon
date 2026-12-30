@@ -6,9 +6,12 @@ library's registrations through that dependency.
 
 from typing import Sequence
 
-from cinnamon import Param, RegistrationKey, register_class
+from cinnamon import Namespace, Param, RegistrationKey, register_class
 from downstream.library.configurations.models import ModelConfig, TaskConfig
-from downstream.study.configurations.keys import MODEL, TASK
+
+NAMESPACE = Namespace("downstream/study")
+MODEL = NAMESPACE.key("model")
+TASK = NAMESPACE.key("task")
 
 
 @register_class(key=MODEL, component="downstream.library.components.Model")

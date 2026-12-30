@@ -33,23 +33,9 @@ into a sparse tf-idf matrix:
 The constructor accepts every parameter of ``TfidfVectorizer``. ``TfIdfProcessorConfig`` declares
 one of them, ``ngram_range``:
 
-.. code-block:: python
-
-    class TfIdfProcessorConfig(Configuration):
-        ngram_range: Tuple[int, int] = Param(
-            (1, 1),
-            description='Vectorizer ngram_range hyper-parameter'
-        )
-
-        @classmethod
-        @register_method(
-            name='processor',
-            tags={'tf-idf'},
-            namespace='examples',
-            component='examples.components.processor.TfIdfProcessor'
-        )
-        def default(cls) -> 'TfIdfProcessorConfig':
-            return super().default()
+.. literalinclude:: ../../../examples/configurations/pipeline.py
+   :language: python
+   :pyobject: TfIdfProcessorConfig
 
 =============================================
 ``LabelProcessor``
@@ -79,14 +65,6 @@ one of them, ``ngram_range``:
 
 ``LabelProcessor`` has no parameters, so its registration uses the base ``Configuration``:
 
-.. code-block:: python
-
-    @register
-    def register_processors():
-        Registry.register_configuration(
-            config=Configuration.default(),
-            component='examples.components.processor.LabelProcessor',
-            name='processor',
-            tags={'label'},
-            namespace='examples'
-        )
+.. literalinclude:: ../../../examples/configurations/pipeline.py
+   :language: python
+   :pyobject: register_label_processor

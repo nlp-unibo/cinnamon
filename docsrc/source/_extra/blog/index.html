@@ -366,10 +366,11 @@ summary { font-weight: 750; cursor: pointer; }
 <p class="file">nested/configurations/trainer.py</p>
 <pre tabindex="0" data-file="nested/configurations/trainer.py"><code>from cinnamon import Configuration, Param, RegistrationKey, register_class
 
+TRAINER = RegistrationKey("trainer", namespace="nested")
+
 
 @register_class(
-    name="trainer",
-    namespace="nested",
+    key=TRAINER,
     component="nested.components.Trainer",
     build_dependencies=True,
 )
@@ -384,6 +385,8 @@ class TrainerConfig(Configuration):
 <p class="file">nested/configurations/experiment.py</p>
 <pre tabindex="0" data-file="nested/configurations/experiment.py"><code>from cinnamon import Configuration, Param, RegistrationKey, register_class
 
+from .trainer import TRAINER
+
 
 @register_class(
     name="experiment",
@@ -392,9 +395,7 @@ class TrainerConfig(Configuration):
     build_dependencies=True,
 )
 class ExperimentConfig(Configuration):
-    trainer: RegistrationKey = Param(
-        RegistrationKey("trainer", namespace="nested"),
-    )
+    trainer: RegistrationKey = Param(TRAINER)
     seed: int = Param(1, variants=[2])
 </code></pre>
                 </div>

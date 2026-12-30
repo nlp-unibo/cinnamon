@@ -5,13 +5,17 @@ a build of this project registers the library's keys without depending on
 any of them.
 """
 
-from cinnamon import Param, RegistrationKey, register_class
-from downstream.ablation.configurations.keys import ENCODER, HEAD, MODEL
+from cinnamon import Namespace, Param, RegistrationKey, register_class
 from downstream.library.configurations.models import (
     EncoderConfig,
     HeadConfig,
     ModelConfig,
 )
+
+NAMESPACE = Namespace("ablation")
+ENCODER = NAMESPACE.key("encoder")
+HEAD = NAMESPACE.key("head")
+MODEL = NAMESPACE.key("model")
 
 
 @register_class(key=ENCODER, component="downstream.library.components.Encoder")

@@ -14,13 +14,12 @@ container, and the graph would stop being a graph over keys.
 """
 
 from cinnamon.configuration import Configuration, Param
-from cinnamon.registry import RegistrationKey, Registry
+from cinnamon.registry import Namespace, RegistrationKey, Registry
 
-NAMESPACE = "tutorial"
-
-
-def key(name: str) -> RegistrationKey:
-    return RegistrationKey(name=name, namespace=NAMESPACE)
+NAMESPACE = Namespace("tutorial")
+CROSS_ENTROPY = NAMESPACE.key("cross_entropy")
+SPARSITY = NAMESPACE.key("sparsity")
+MODEL = NAMESPACE.key("model")
 
 
 class Metric:
@@ -47,37 +46,35 @@ class MetricConfig(Configuration):
 
 class ModelConfig(Configuration):
     losses: list[RegistrationKey] = Param(
-        [key("cross_entropy"), key("sparsity")],
+        [CROSS_ENTROPY, SPARSITY],
         description="Applied in order",
     )
     metrics: dict[str, RegistrationKey] = Param(
-        {"accuracy": key("cross_entropy")},
+        {"accuracy": CROSS_ENTROPY},
         description="Reported under these names",
     )
 
 
 def main() -> None:
     Registry.initialize()
-    for name, power in (("cross_entropy", 1), ("sparsity", 2)):
+    for key, power in ((CROSS_ENTROPY, 1), (SPARSITY, 2)):
         Registry.register_configuration(
             MetricConfig(power=power),
-            name=name,
-            namespace=NAMESPACE,
+            key=key,
             component=f"{__name__}.Metric",
         )
     Registry.register_configuration(
         ModelConfig(),
-        name="model",
-        namespace=NAMESPACE,
+        key=MODEL,
         component=f"{__name__}.Model",
     )
     Registry.dag_resolution()
 
-    model = Registry.from_key(key("model"))
+    model = Registry.from_key(MODEL)
     print("losses (ordered):", [loss.score(3.0) for loss in model.losses])
     print("metrics (named):  ", {n: m.score(3.0) for n, m in model.metrics.items()})
 
-    config = Registry.retrieve_configuration(registration_key=key("model"))
+    config = Registry.retrieve_configuration(registration_key=MODEL)
     print("\ndependency fields:", list(config.dependencies))
 
     print(

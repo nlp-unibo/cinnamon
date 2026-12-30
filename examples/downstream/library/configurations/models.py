@@ -2,9 +2,14 @@
 
 from typing import Sequence
 
-from cinnamon import Configuration, Param, RegistrationKey, register_class
-from downstream.library.configurations.keys import ENCODER, HEAD, MODEL, TASK
+from cinnamon import Configuration, Namespace, Param, RegistrationKey, register_class
 from downstream.library.heads import Head
+
+NAMESPACE = Namespace("library")
+ENCODER = NAMESPACE.key("encoder")
+HEAD = NAMESPACE.key("head")
+MODEL = NAMESPACE.key("model")
+TASK = NAMESPACE.key("task", description="the library's own sanity check task")
 
 
 @register_class(key=ENCODER, component="downstream.library.components.Encoder")

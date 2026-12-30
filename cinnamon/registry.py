@@ -777,55 +777,18 @@ def register_class(
     """
     Register a ``Configuration`` subclass, as a decorator on the class itself.
 
-    :func:`register_method` needs a method to hang on, so a configuration that
-    changes nothing but its parameters still has to write one out:
-
     .. code-block:: python
 
-       class TransformerFRConfig(GRUFRConfig):
-           backbone: RegistrationKey = Param(TRANSFORMER)
-
-           @classmethod
-           @register_method(
-               name="model",
-               tags={"fr", "transformer"},
-               namespace=NAMESPACE,
-               component="myproject.models.FR",
-           )
-           def default(cls):
-               return super().default()
-
-    That method says nothing the class does not already say. Decorating the
-    class says the same thing and stops there:
-
-    .. code-block:: python
-
-       @register_class(
-           name="model",
-           tags={"fr", "transformer"},
-           namespace=NAMESPACE,
-           component="myproject.models.FR",
-       )
-       class TransformerFRConfig(GRUFRConfig):
-           backbone: RegistrationKey = Param(TRANSFORMER)
-
-    A configuration whose ``default`` does real work -- adding a condition,
-    say -- writes it as an ordinary classmethod; that is the one the
-    registration builds from, since it is the one the class has.
-
-    A project that keeps its keys in one module passes the key instead, so
-    its name, tags and namespace are written only where the key is declared:
-
-    .. code-block:: python
-
-       # keys.py
        NAMESPACE = Namespace("myproject")
        TRANSFORMER_FR = NAMESPACE.key("model", "fr", "transformer")
 
-       # models.py
        @register_class(key=TRANSFORMER_FR, component="myproject.models.FR")
        class TransformerFRConfig(GRUFRConfig):
            backbone: RegistrationKey = Param(TRANSFORMER)
+
+    The name, the tags and the namespace can be passed in place of the key. The
+    registration stores what the ``default`` classmethod of the class returns.
+    Use :func:`register_method` to register several keys for one class.
 
     Args:
         name: name of the registration key.

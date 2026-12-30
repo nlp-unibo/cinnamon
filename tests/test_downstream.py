@@ -21,20 +21,21 @@ from pathlib import Path
 
 import pytest
 
-from cinnamon import Registry
+from cinnamon import Namespace, Registry
 
 DOWNSTREAM = Path(__file__).resolve().parent.parent / "examples" / "downstream"
 LIBRARY = DOWNSTREAM / "library"
 STUDY = DOWNSTREAM / "study"
 ABLATION = DOWNSTREAM / "ablation"
 
+library_keys = Namespace("library")
+study_keys = Namespace("downstream/study")
+ablation_keys = Namespace("ablation")
+
 # A downstream suite imports its library before any build, as installed code.
 sys.path.insert(0, str(DOWNSTREAM.parent))
 import downstream.library.components  # noqa: E402
-from downstream.ablation.configurations import keys as ablation_keys  # noqa: E402
 from downstream.library.components import Encoder, Model, build_in_worker  # noqa: E402
-from downstream.library.configurations import keys as library_keys  # noqa: E402
-from downstream.study.configurations import keys as study_keys  # noqa: E402
 
 
 def build_library():
@@ -73,7 +74,7 @@ def test_the_caller_keeps_its_classes_across_builds(build, reset_registry):
     for _ in range(3):
         build()
         assert sys.modules["downstream.library.components"] is module
-        model = Registry.from_key(library_keys.MODEL, expected_type=Model)
+        model = Registry.from_key(library_keys.key("model"), expected_type=Model)
         assert isinstance(model.encoder, Encoder)
 
 
@@ -89,30 +90,32 @@ def test_a_class_first_imported_by_a_build_survives_the_next(reset_registry):
     from downstream.library.heads import Head  # noqa: PLC0415
 
     build_library()
-    assert isinstance(Registry.from_key(library_keys.HEAD, expected_type=Head), Head)
+    assert isinstance(
+        Registry.from_key(library_keys.key("head"), expected_type=Head), Head
+    )
 
 
 def test_the_study_resolves_into_the_library(reset_registry):
     """The study's keys build library components with the study's values."""
     build_study()
 
-    model = Registry.from_key(study_keys.MODEL, expected_type=Model)
+    model = Registry.from_key(study_keys.key("model"), expected_type=Model)
     assert (model.depth, model.encoder.size) == (2, 4)
-    assert Registry.from_key(library_keys.MODEL).depth == 1
-    assert Registry.from_key(study_keys.TASK).run()["sizes"] == [4, 4, 4]
+    assert Registry.from_key(library_keys.key("model")).depth == 1
+    assert Registry.from_key(study_keys.key("task")).run()["sizes"] == [4, 4, 4]
 
 
 def test_each_project_sees_its_own_configurations(reset_registry):
     """Two ``configurations`` packages, built in turn, never resolve each other."""
     build_library()
-    assert not Registry.in_registry(study_keys.TASK)
+    assert not Registry.in_registry(study_keys.key("task"))
 
     build_study()
-    assert Registry.in_registry(study_keys.TASK)
+    assert Registry.in_registry(study_keys.key("task"))
 
     build_library()
-    assert not Registry.in_registry(study_keys.TASK)
-    assert Registry.from_key(library_keys.TASK).run()["sizes"] == [4]
+    assert not Registry.in_registry(study_keys.key("task"))
+    assert Registry.from_key(library_keys.key("task")).run()["sizes"] == [4]
 
 
 @pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
@@ -139,8 +142,8 @@ def test_a_study_without_library_keys_builds_the_same_every_time(
         builds.append({str(key) for key in valid})
 
     assert builds[0] == builds[1] == builds[2]
-    assert Registry.in_registry(library_keys.MODEL)
-    model = Registry.from_key(ablation_keys.MODEL, expected_type=Model)
+    assert Registry.in_registry(library_keys.key("model"))
+    model = Registry.from_key(ablation_keys.key("model"), expected_type=Model)
     assert model.encoder.size == 1
 
 
@@ -150,6 +153,6 @@ def test_a_spawned_worker_builds_from_the_frozen_runtime(reset_registry):
     runtime = Registry.freeze_runtime()
 
     with multiprocessing.get_context("spawn").Pool(1) as pool:
-        size = pool.apply(build_in_worker, (runtime, study_keys.MODEL))
+        size = pool.apply(build_in_worker, (runtime, study_keys.key("model")))
 
     assert size == 4

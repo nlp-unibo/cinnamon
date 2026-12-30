@@ -161,5 +161,5 @@ one raises ``ComponentModuleConflictException``. A module inside a package with 
 name, such as ``showcase.components``, avoids this conflict.
 
 Inside an external project that is a Python package, import other configuration scripts with
-a relative or a fully qualified name, such as ``from .keys import MODEL``. A top-level name
-such as ``configurations.keys`` refers to the main project.
+a relative or a fully qualified name, such as ``from .pipeline import MODEL``. A top-level name
+such as ``configurations.pipeline`` refers to the main project.

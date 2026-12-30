@@ -54,8 +54,8 @@ A ``Namespace`` creates the keys of a project, so that each key is written in on
     MODEL = NAMESPACE.key('model')
     LARGE_MODEL = NAMESPACE.key('model', 'large')
 
-A registration and the configurations that refer to it then share one constant. In a project
-with several configuration scripts, declare the keys in one module and import them.
+A registration and the configurations that refer to it then share one constant. Declare each
+key in the script that registers it.
 
 .. note::
     ``Registry.build`` reads namespaces from the source, before executing it. Write each

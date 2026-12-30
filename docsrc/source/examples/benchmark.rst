@@ -59,36 +59,11 @@ them in ``run()``, so that constructing the benchmark loads no data.
 ``SVCBenchmarkConfig``
 =============================================
 
-.. code-block:: python
+.. literalinclude:: ../../../examples/configurations/pipeline.py
+   :language: python
+   :pyobject: SVCBenchmarkConfig
 
-    class SVCBenchmarkConfig(Configuration):
-        data_loader: RegistrationKey = Param(
-            RegistrationKey(name='data_loader', tags={'imdb'}, namespace='examples'),
-            description='Data loader'
-        )
-        text_processor: RegistrationKey = Param(
-            RegistrationKey(name='processor', tags={'tf-idf'}, namespace='examples'),
-            description='Text processor'
-        )
-        label_processor: RegistrationKey = Param(
-            RegistrationKey(name='processor', tags={'label'}, namespace='examples'),
-            description='Label processor'
-        )
-        model: RegistrationKey = Param(
-            RegistrationKey(name='model', tags={'svc'}, namespace='examples'),
-            description='Classifier model'
-        )
-
-        @classmethod
-        @register_method(
-            name='benchmark',
-            tags={'svc'},
-            namespace='examples',
-            component='examples.components.benchmark.SVCBenchmark',
-            run_method='run',
-        )
-        def default(cls) -> 'SVCBenchmarkConfig':
-            return super().default()
+The constants are the keys declared at the top of the file.
 
 A study replaces the classifier by subclassing this configuration and registering the subclass
 under its own key:
@@ -110,20 +85,8 @@ under its own key:
 Demo script
 =============================================
 
-.. code-block:: python
-
-    from pathlib import Path
-    from cinnamon.registry import Registry
-    from examples.components.benchmark import SVCBenchmark
-
-    if __name__ == '__main__':
-        directory = Path(__file__).parent.parent.resolve()
-        Registry.build(directory=directory)
-
-        benchmark = Registry.instantiate(
-            name='benchmark', tags={'svc'}, namespace='examples'
-        )
-        benchmark.run()
+.. literalinclude:: ../../../examples/demos/demo_benchmark.py
+   :language: python
 
 .. note::
     The demo script is at ``examples/demos/demo_benchmark.py``.
