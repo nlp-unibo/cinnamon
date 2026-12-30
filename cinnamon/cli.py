@@ -261,7 +261,7 @@ def generate():
     if not inquirer.confirm(message="Proceed?", default=True).execute():
         return
 
-    code_keys = f",{os.linesep}".join([f'"{str(key)}"' for key in filtered_keys])
+    code_keys = f",{os.linesep}".join(repr(str(key)) for key in filtered_keys)
     external_argument = external_directories or "None"
 
     code_template = f"""
@@ -273,7 +273,7 @@ from cinnamon.registry import Registry, RegistrationKey
 
 if __name__ == '__main__':
     Registry.build(
-        directory=Path('{directory}'),
+        directory=Path({str(directory)!r}),
         external_directories={external_argument},
     )
     logging.basicConfig(level=logging.INFO)
