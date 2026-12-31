@@ -827,6 +827,23 @@ def test_cli_check_deep_flag_checks_signatures(
     assert "requires parameters ['doc', 'pos']" in capsys.readouterr().out
 
 
+def test_deep_accepts_declared_build_arguments(
+    tmp_path, monkeypatch, capsys, reset_registry
+):
+    body = CLEAN_PROJECT.replace(
+        "class Leaf(Configuration):\n    x: int = 1",
+        "class Leaf(Configuration):\n    msg: str = 'text'",
+    ).replace(
+        'name="tokenizer", namespace="nlp")',
+        'name="tokenizer", namespace="nlp", component="json.decoder.JSONDecodeError", '
+        'build_args={"doc", "pos"})',
+    )
+    project = _write_project(tmp_path, body)
+    monkeypatch.setattr("sys.argv", ["cmn-check", "-dir", str(project), "--deep"])
+    cli.check()
+    assert "All bindings are valid!" in capsys.readouterr().out
+
+
 VARIANT_PROJECT = """
 from cinnamon.configuration import Configuration, Param
 from cinnamon.registry import Registry, register
