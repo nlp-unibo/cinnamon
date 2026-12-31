@@ -382,7 +382,9 @@ def _class_hint(component_path: str) -> str:
     return f" Did you mean '{module_path}.{suggestion}'?" if suggestion else ""
 
 
-def _check_signature(component_path: str, config: Configuration) -> List[str]:
+def _check_signature(
+    component_path: str, config: Configuration, build_args: frozenset[str] = frozenset()
+) -> List[str]:
     """Return a list of problems, empty if the signature is compatible."""
     try:
         sig = _get_component_signature(component_path)
@@ -392,7 +394,7 @@ def _check_signature(component_path: str, config: Configuration) -> List[str]:
     config_fields = set(config.fields)
     problems: List[str] = []
 
-    missing_required = sig.required - config_fields
+    missing_required = sig.required - config_fields - build_args
     if missing_required:
         problems.append(
             f"Component '{component_path}' requires parameters "
@@ -404,7 +406,14 @@ def _check_signature(component_path: str, config: Configuration) -> List[str]:
     if unaccepted is not None:
         problems.append(unaccepted)
 
-    unreachable = config_fields & sig.positional_only
+    unknown = build_args - sig.params - sig.positional_only
+    if unknown and not sig.accepts_var_kwargs:
+        problems.append(
+            f"Component '{component_path}' does not accept declared build arguments "
+            f"{sorted(unknown)}."
+        )
+
+    unreachable = (config_fields | build_args) & sig.positional_only
     if unreachable:
         problems.append(
             f"Component '{component_path}' takes {sorted(unreachable)} as "
@@ -466,7 +475,9 @@ def analyze_registry(
         if info.component is None:
             warnings.append("Configuration is not bound to any component.")
         elif deep:
-            errors.extend(_check_signature(info.component, info.config))
+            errors.extend(
+                _check_signature(info.component, info.config, info.build_args)
+            )
         else:
             path_errors, path_warnings = _check_component_path(info.component)
             errors.extend(path_errors)

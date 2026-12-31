@@ -23,8 +23,9 @@ of the configuration. ``Registry.instantiate`` does the same from the parts of t
         name='model', namespace='showcase', tags={'dropout=0.3'}
     )
 
-The parameters of the constructor must have the same names as those of the configuration. A
-component is thus a plain class, which can also be constructed without cinnamon:
+Constructor parameters take their names from configuration fields or from keyword arguments
+declared at registration. A component is a plain class and can also be constructed without
+cinnamon:
 
 .. literalinclude:: ../../../examples/showcase/components.py
    :language: python
@@ -46,6 +47,33 @@ Additional keyword arguments replace the values of the configuration for one con
 .. warning::
     These values are passed to the constructor without validation. They are meant for values
     known only at run time, such as a size computed from the data.
+
+---------------------------------------------
+Arguments supplied at build time
+---------------------------------------------
+
+A parent sometimes knows a value only after building another component. Declare the
+parameter on the registration instead of giving it a placeholder field:
+
+.. code-block:: python
+
+    from cinnamon import Configuration, RegistrationKey, Registry, register_class
+
+    @register_class(
+        name="selector", namespace="model", component="components.Selector",
+        build_args={"input_size"},
+    )
+    class SelectorConfig(Configuration):
+        width: int = 32
+
+    # In the parent, after building the backbone:
+    key = RegistrationKey("selector", namespace="model")
+    selector = Registry.from_key(key, input_size=backbone.output_size)
+
+``register_method`` and ``Registry.register_configuration`` accept the same set of names.
+``cmn-check --deep`` accepts a declared argument in place of a field. A required
+parameter supplied by neither is still an error. Unlike an override, every declared
+argument must be passed on each build, or construction raises ``TypeError``.
 
 ---------------------------------------------
 What a component records

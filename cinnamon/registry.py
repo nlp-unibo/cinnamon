@@ -585,6 +585,14 @@ class DeclarationSite:
     module_globals: Dict[str, Any]
 
 
+def _build_arg_names(names: AbstractSet[str]) -> frozenset[str]:
+    if not isinstance(names, AbstractSet) or not all(
+        isinstance(name, str) for name in names
+    ):
+        raise TypeError("build_args must be a set of parameter names.")
+    return frozenset(names)
+
+
 class BufferedRegistration(DeclarationSite):
     def __init__(
         self,
@@ -593,12 +601,14 @@ class BufferedRegistration(DeclarationSite):
         component: str | None = None,
         run_method: str | None = None,
         build_dependencies: BuildDependencies = False,
+        build_args: AbstractSet[str] = frozenset(),
     ):
         self.func = func
         self.key = key
         self.component = component
         self.run_method = run_method
         self.build_dependencies = build_dependencies
+        self.build_args = _build_arg_names(build_args)
 
     def config(self) -> cinnamon.configuration.Configuration:
         """Build the configuration by calling the method that was decorated.
@@ -634,12 +644,14 @@ class BufferedClassRegistration(DeclarationSite):
         component: str | None = None,
         run_method: str | None = None,
         build_dependencies: BuildDependencies = False,
+        build_args: AbstractSet[str] = frozenset(),
     ):
         self.configuration = configuration
         self.key = key
         self.component = component
         self.run_method = run_method
         self.build_dependencies = build_dependencies
+        self.build_args = _build_arg_names(build_args)
 
     def config(self) -> cinnamon.configuration.Configuration:
         return self.configuration.default()
@@ -739,6 +751,7 @@ def register_method(
     run_method: str | None = None,
     key: RegistrationKey[Any] | None = None,
     build_dependencies: BuildDependencies = False,
+    build_args: AbstractSet[str] = frozenset(),
 ) -> Callable:
     """
     Register the configuration a ``default`` classmethod builds.
@@ -758,6 +771,7 @@ def register_method(
                 component=component,
                 run_method=run_method,
                 build_dependencies=build_dependencies,
+                build_args=build_args,
             )
         )
         return func
@@ -773,6 +787,7 @@ def register_class(
     run_method: str | None = None,
     key: RegistrationKey[Any] | None = None,
     build_dependencies: BuildDependencies = False,
+    build_args: AbstractSet[str] = frozenset(),
 ) -> Callable:
     """
     Register a ``Configuration`` subclass, as a decorator on the class itself.
@@ -804,6 +819,7 @@ def register_class(
             ``tags``. Pass it as a keyword, named by a module-level constant
             built with :meth:`Namespace.key`, so ``Registry.build`` can follow
             it back to its namespace statically.
+        build_args: names of arguments the caller must supply to each build.
         build_dependencies: the dependencies the component receives built.
             By default it receives their keys and builds them itself. ``True``
             means every dependency, and a set of parameter names only those.
@@ -828,6 +844,7 @@ def register_class(
                 component=component,
                 run_method=run_method,
                 build_dependencies=build_dependencies,
+                build_args=build_args,
             )
         )
         return configuration
@@ -953,6 +970,7 @@ class ConfigurationInfo:
         ``Component`` as runnable
         - root: the scanned directory that registered the configuration, if any
         - build_dependencies: the dependencies the component receives built
+        - build_args: the keyword arguments required from the caller
     """
 
     config: cinnamon.configuration.Configuration
@@ -960,6 +978,7 @@ class ConfigurationInfo:
     run_method: str | None = None
     root: Path | None = None
     build_dependencies: BuildDependencies = False
+    build_args: frozenset[str] = frozenset()
 
     def builds(self, name: str) -> bool:
         """Whether the component receives the dependency *name* built."""
@@ -1160,6 +1179,7 @@ class Registry:
                 "component": info.component,
                 "run_method": info.run_method,
                 "build_dependencies": info.build_dependencies,
+                "build_args": info.build_args,
                 "values": values,
                 "variants": dict(cls._VARIANT_VALUES.get(key, {})),
                 "generated_tags": cls._GENERATED_TAGS.get(key, frozenset()),
@@ -1190,6 +1210,7 @@ class Registry:
                 component=entry["component"],
                 run_method=entry["run_method"],
                 build_dependencies=entry.get("build_dependencies", False),
+                build_args=entry.get("build_args", frozenset()),
             )
             for key, entry in runtime.items()
         }
@@ -1627,6 +1648,7 @@ class Registry:
                             component=key_method.component,
                             run_method=key_method.run_method,
                             build_dependencies=key_method.build_dependencies,
+                            build_args=key_method.build_args,
                         )
                     else:
                         key_method()
@@ -1873,6 +1895,7 @@ class Registry:
                 variant_config_info = cls._REGISTRY[variant_key]
                 variant_config_info.root = config_info.root
                 variant_config_info.build_dependencies = config_info.build_dependencies
+                variant_config_info.build_args = config_info.build_args
 
             # Rejected after its registration, so that it can still be inspected.
             rejected = cls._rejected_dependency(dependency_values)
@@ -2191,7 +2214,7 @@ class Registry:
                 any component.
 
             ``TypeError``: if the component is not a subclass of
-                ``expected_type``.
+                ``expected_type`` or a declared build argument is missing.
         """
         if not cls.expanded:
             raise NotExpandedException()
@@ -2219,6 +2242,13 @@ class Registry:
             raise TypeError(
                 f"'{config_info.component}' resolves to {component_class.__name__}, "
                 f"which is not a subclass of {expected_type.__name__}."
+            )
+
+        missing = config_info.build_args - build_args.keys()
+        if missing:
+            raise TypeError(
+                f"{registration_key} is missing required build arguments "
+                f"{sorted(missing)}."
             )
 
         # A build argument replaces its dependency, which is then not built.
@@ -2252,6 +2282,7 @@ class Registry:
         run_method: str | None = None,
         key: RegistrationKey[Any] | None = None,
         build_dependencies: BuildDependencies = False,
+        build_args: AbstractSet[str] = frozenset(),
     ):
         """
         Registers a ``Configuration`` in the registry.
@@ -2271,6 +2302,7 @@ class Registry:
                 the ``Component`` as runnable
             key: the registration key, in place of ``name``, ``namespace`` and
                 ``tags``.
+            build_args: names of arguments the caller must supply to each build.
             build_dependencies: the dependencies the component receives built,
                 as in :func:`register_class`.
 
@@ -2298,6 +2330,7 @@ class Registry:
             component=component,
             run_method=run_method,
             build_dependencies=build_dependencies,
+            build_args=build_args,
         )
 
     @classmethod
@@ -2308,6 +2341,7 @@ class Registry:
         component: str | None = None,
         run_method: str | None = None,
         build_dependencies: BuildDependencies = False,
+        build_args: AbstractSet[str] = frozenset(),
     ) -> RegistrationKey[Any]:
         """
         Register a ``Configuration`` under a key you already hold.
@@ -2325,6 +2359,7 @@ class Registry:
             component: component module path, as a string.
             run_method: component method to run when it is instantiated as
                 runnable.
+            build_args: names of arguments the caller must supply to each build.
             build_dependencies: the dependencies the component receives built,
                 as in :func:`register_class`.
 
@@ -2372,6 +2407,7 @@ class Registry:
             run_method=run_method,
             root=cls._LOADING_ROOT,
             build_dependencies=build_dependencies,
+            build_args=_build_arg_names(build_args),
         )
         if run_method is not None:
             registration_key.special_tags.add("__runnable")
